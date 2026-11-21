@@ -30,13 +30,17 @@ const Progression = (() => {
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 
   /* Letzte abgeschlossene Einheit mit mindestens einem erledigten Satz dieser Übung. */
-  function lastPerformance(state, exerciseId, excludeSessionId, beforeDate) {
+  /* cleanOnly: Einheiten überspringen, die wegen Tagesform, Schmerzen oder Wiedereinstieg
+     bewusst leichter waren, damit sie spätere Vorschläge nicht nach unten ziehen. */
+  function lastPerformance(state, exerciseId, excludeSessionId, beforeDate, cleanOnly) {
     let best = null;
     for (const s of state.sessions) {
       if (s.id === excludeSessionId || !s.finishedAt) continue;
       if (beforeDate && s.date > beforeDate) continue;
+      if (cleanOnly && s.comeback) continue;
       for (const it of s.items) {
         if (it.exerciseId !== exerciseId) continue;
+        if (cleanOnly && it.adj) continue;
         const sets = it.sets.filter(x => x.done && x.reps != null);
         if (!sets.length) continue;
         const sortKey = s.date + '|' + s.finishedAt;
@@ -67,7 +71,9 @@ const Progression = (() => {
 
   function suggest(state, opts) {
     const strategy = STRATEGIES[state.settings.strategy] || STRATEGIES.same;
-    const last = lastPerformance(state, opts.exerciseId, opts.excludeSessionId, opts.beforeDate);
+    const last = 'last' in opts ? opts.last
+      : (lastPerformance(state, opts.exerciseId, opts.excludeSessionId, opts.beforeDate, true)
+        || lastPerformance(state, opts.exerciseId, opts.excludeSessionId, opts.beforeDate));
     const sets = strategy.suggest({
       last,
       setCount: opts.setCount,

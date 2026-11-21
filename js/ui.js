@@ -2,6 +2,7 @@
 /* Trainingslog 2 – Oberfläche */
 
 /* ---------- Icons ---------- */
+const satz = n => `${n} ${n === 1 ? 'Satz' : 'Sätze'}`;
 const sv = (d, cls = 'i', vb = '0 0 24 24') => `<svg class="${cls}" viewBox="${vb}">${d}</svg>`;
 const IC = {
   home: sv('<path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6.5H9V21H4.5a1 1 0 0 1-1-1z"/>'),
@@ -82,19 +83,24 @@ function weekPlannedDone(ws) {
   const done = S.sessions.filter(s => s.finishedAt && s.date >= ws && s.date <= we).length;
   return { planned, done };
 }
-function streak() {
+/* Score: absolvierte Trainings nach Plan in Folge. Ausgelassene Termine sind neutral,
+   ein verpasster geplanter Termin beendet die Serie. Heute offene Termine zählen noch nicht. */
+function sessionCounts(s) { return !!(s && (s.finishedAt || s.items.some(it => it.sets.some(x => x.done)))); }
+function score() {
   const t = todayISO();
-  let ws = weekStart(t);
-  let n = 0;
-  const cur = weekPlannedDone(ws);
-  if (cur.done > 0 && cur.done >= Math.max(1, cur.planned)) n++;
-  const firstSession = S.sessions.filter(s => s.finishedAt).map(s => s.date).sort()[0];
-  if (!firstSession) return n;
-  for (let i = 0; i < 260; i++) {
-    ws = addDays(ws, -7);
-    if (addDays(ws, 6) < firstSession) break;
-    const w = weekPlannedDone(ws);
-    if (w.done > 0 && w.done >= Math.max(1, w.planned)) n++; else break;
+  const first = [...S.plans.map(p => p.validFrom), ...S.sessions.map(x => x.date)].sort()[0];
+  if (!first) return 0;
+  let n = 0, end = t;
+  while (end >= first) {
+    const start = addDays(end, -55) < first ? first : addDays(end, -55);
+    const list = occurrences(start, end).sort((a, b) => b.date.localeCompare(a.date));
+    for (const o of list) {
+      const sess = o.sessionId && getSession(o.sessionId);
+      if (sessionCounts(sess)) { n++; continue; }
+      if (o.skipped || o.date >= t || o.adhoc) continue;
+      return n;
+    }
+    end = addDays(start, -1);
   }
   return n;
 }
@@ -112,8 +118,8 @@ function topbar(title, opts = {}) {
   return `${left}<h1>${esc(title)}</h1><div class="top-actions">${opts.right || ''}</div>`;
 }
 function streakHtml() {
-  const n = streak();
-  return `<button class="streak" data-act="streakInfo" aria-label="Streak">${n ? IC.flame : IC.flameOff}<span>${n}</span></button>`;
+  const n = score();
+  return `<button class="streak" data-act="streakInfo" aria-label="Score">${n ? IC.flame : IC.flameOff}<span>${n}</span></button>`;
 }
 function renderNav() {
   const tabs = [['home', 'Home', IC.home], ['training', 'Training', IC.route], ['stats', 'Statistiken', IC.stats]];
@@ -248,6 +254,7 @@ function viewHome() {
   const days30 = [...Array(30)].map((_, i) => addDays(t, i - 29));
   const bwWeek = Object.keys(S.bodyweights).filter(d => d >= ws && d <= t).length;
   const wk = weekPlannedDone(ws);
+  html += comebackCardHtml();
   html += `<div class="sec">Gewohnheiten</div><div class="grid2">
     <div class="card habit tap" data-act="statsBw"><div class="h">Weigh-In</div><div class="sub">Letzte 30 Tage</div>
       <div class="body"><div class="sq-grid">${days30.map(d => `<i class="${S.bodyweights[d] != null ? 'on-g' : ''}${d === t ? ' today' : ''}"></i>`).join('')}</div></div>
@@ -370,13 +377,19 @@ function viewPreview() {
   const st = tplStats(tpl.items, it => exById(it.exerciseId));
   let html = `<div class="pills"><span class="pill">${IC.cal}${fmtDay(o.date)}</span><span class="pill">${IC.clock}≈ ${st.minutes} Minuten</span><span class="pill">${IC.list}${exCount(tpl.items.length)}</span></div>`;
   if (!tpl.items.length) html += `<div class="card empty">Diese Vorlage hat noch keine Übungen.<div style="margin-top:12px"><button class="btn sm accent" data-act="editTplPreview">Übungen hinzufügen</button></div></div>`;
+  const cb = comebackInfo(o.date);
+  const fake = { id: 'vorschau', date: o.date };
+  if (cb && tpl.id === cb.templateId) {
+    fake.comeback = { pct: cb.pct, week: cb.week, weeks: cb.weeks };
+    html = html.replace('</div>', `<span class="pill hl">${IC.repeat}Wiedereinstieg · Woche ${cb.week}/${cb.weeks} · ${Math.round(cb.pct * 100)} %</span></div>`);
+  }
   for (const it of tpl.items) {
     const ex = exById(it.exerciseId);
     if (!ex) continue;
-    const sug = Progression.suggest(S, { exerciseId: ex.id, setCount: it.sets, repMin: it.repMin, repMax: it.repMax, weights: weightsFor(ex), beforeDate: o.date });
-    const w = sug.sets[0] && sug.sets[0].weight;
-    const inf = w != null ? `${it.sets} Sätze × ${fmtNum(w)} kg` : `${it.sets} Sätze × ${it.repMin}–${it.repMax} Wdh`;
-    html += `<button class="ex-card" data-act="exInfo" data-id="${ex.id}">${tileHtml(ex)}<div class="grow"><div class="mg">${esc(ex.muscle)}</div><div class="nm">${esc(ex.name)}</div><div class="inf">${inf}</div></div><span class="side">${IC.chevR}</span></button>`;
+    const item = makeItem(ex, it.sets, it.repMin, it.repMax, fake);
+    const w = item.sets[0] && item.sets[0].weight;
+    const inf = w != null ? `${satz(item.sets.length)} × ${fmtNum(w)} kg` : `${satz(item.sets.length)} × ${it.repMin}–${it.repMax} Wdh`;
+    html += `<button class="ex-card" data-act="exInfo" data-id="${ex.id}">${tileHtml(ex)}<div class="grow"><div class="mg">${esc(ex.muscle)}</div><div class="nm">${esc(ex.name)}</div><div class="inf">${inf}</div>${item.adj ? adjTag(item.adj) : ''}</div><span class="side">${IC.chevR}</span></button>`;
   }
   return {
     full: true,
@@ -395,6 +408,11 @@ function viewSession() {
   const s = getSession(UI.sessionId);
   const total = s.items.reduce((n, it) => n + it.sets.length, 0);
   let html = `<div class="pills"><span class="pill">${IC.cal}${fmtDay(s.date)}</span><span class="pill" id="elapsed">${IC.clock}${s.finishedAt ? minutesTxt(sessionMinutes(s)) : fmtElapsed(s)}</span><span class="pill${s.finishedAt ? ' hl' : ''}">${IC.check}${doneSets(s)}/${total} Sätze</span></div>`;
+  const ciTxt = checkinLabel(s);
+  if (ciTxt || s.comeback) {
+    html += `<button class="card ci-banner tap" data-act="ciEdit"><div class="grow">${s.comeback ? `<div class="t">Wiedereinstieg · Woche ${s.comeback.week}/${s.comeback.weeks} · ${Math.round(s.comeback.pct * 100)} % Gewicht</div>` : ''}
+      ${ciTxt ? `<div class="${s.comeback ? 's' : 't'}">Tagesform: ${esc(ciTxt)}</div>` : ''}<div class="s">Angepasste Übungen sind markiert. Tippen zum Ändern.</div></div>${IC.chevR}</button>`;
+  }
   if (!s.items.length) html += '<div class="card empty">Noch keine Übungen. Füge unten Übungen hinzu.</div>';
   for (const it of s.items) {
     const ex = exById(it.exerciseId);
@@ -406,10 +424,10 @@ function viewSession() {
       inf = `${done.length}/${it.sets.length} Sätze · bis ${fmtNum(top.weight)} kg`;
     } else {
       const w = it.sets[0] && it.sets[0].sw;
-      inf = w != null ? `${it.sets.length} Sätze × ${fmtNum(w)} kg` : `${it.sets.length} Sätze × ${it.repMin}–${it.repMax} Wdh`;
+      inf = w != null ? `${satz(it.sets.length)} × ${fmtNum(w)} kg` : `${satz(it.sets.length)} × ${it.repMin}–${it.repMax} Wdh`;
     }
     html += `<button class="ex-card${allDone ? ' done' : ''}" data-act="openSet" data-item="${it.id}">${tileHtml(ex)}
-      <div class="grow"><div class="mg">${esc(ex ? ex.muscle : '')}</div><div class="nm">${esc(ex ? ex.name : it.name)}</div><div class="inf">${inf}</div></div>
+      <div class="grow"><div class="mg">${esc(ex ? ex.muscle : '')}</div><div class="nm">${esc(ex ? ex.name : it.name)}</div><div class="inf">${inf}</div>${it.adj && it.adj.level !== 'comeback' ? adjTag(it.adj) : ''}</div>
       <span class="side">${allDone ? IC.checkCircle : ringHtml(done.length, it.sets.length)}</span></button>`;
   }
   return {
@@ -436,7 +454,7 @@ function renderSetSheet(ctx) {
   const a = it.sets[ctx.active];
   const first = it.sets.find(x => x.sw != null);
   let body = `<div class="set-head">${tileHtml(ex)}<div><div class="mg">${esc(ex ? ex.muscle : '')}</div><div class="nm">${esc(ex ? ex.name : it.name)}</div></div></div>
-    <div class="pills"><span class="pill">${IC.bars}${it.sets.length} Sätze</span><span class="pill">${IC.repeat}${it.repMin}–${it.repMax} Wdh</span>
+    <div class="pills"><span class="pill">${IC.bars}${satz(it.sets.length)}</span><span class="pill">${IC.repeat}${it.repMin}–${it.repMax} Wdh</span>
       ${first ? `<span class="pill hl">${IC.info}${fmtNum(first.sw)} kg × ${first.sr}</span>` : ''}</div>
     <div class="set-table"><div class="th"><div>SATZ</div><div>WDH</div><div>KG</div><div>RIR</div></div>`;
   it.sets.forEach((x, i) => {
@@ -453,6 +471,7 @@ function renderSetSheet(ctx) {
       <div class="stp"><div class="l">KG</div><div class="c"><button data-act="stp" data-f="weight" data-d="-1" aria-label="Weniger">${IC.minus}</button><input inputmode="decimal" data-in="stWeight" data-ch="stDone" value="${inNum(a.weight)}" placeholder="–"><button data-act="stp" data-f="weight" data-d="1" aria-label="Mehr">${IC.plus}</button></div></div>
       <div class="stp"><div class="l">RIR</div><div class="c"><button data-act="stp" data-f="rir" data-d="-1" aria-label="Weniger">${IC.minus}</button><input inputmode="numeric" data-in="stRir" data-ch="stDone" value="${a.rir ?? ''}" placeholder="–"><button data-act="stp" data-f="rir" data-d="1" aria-label="Mehr">${IC.plus}</button></div></div></div>`;
   }
+  if (it.adj) body += adjBox(it, s);
   const last = Progression.lastPerformance(S, it.exerciseId, s.id, s.date);
   body += `<div class="set-info">${last
     ? `Letztes Mal (${fmtShort(last.date)}): ${last.sets.map(x => `<b>${fmtNum(x.weight)}</b>×${x.reps}${x.rir != null ? ` @${x.rir}` : ''}`).join(' · ')}`
@@ -514,7 +533,9 @@ function statsTrainingHtml() {
     if (!list) continue;
     list.sort((a, b) => b.h[b.h.length - 1].date.localeCompare(a.h[a.h.length - 1].date));
     html += `<div class="sec">${esc(m)} ${IC.chevR}</div>`;
-    for (const { id, ex, h } of list) {
+    for (const { id, ex, h: hAll } of list) {
+      const hc = hAll.filter(x => !x.adj);
+      const h = hc.length ? hc : hAll;
       const win = h.slice(-7);
       const pts = win.map(x => ({ v: Math.round(x.e1rm * 10) / 10, ...dateLabels(x.date) }));
       const diff = win.length > 1 ? win[win.length - 1].e1rm - win[0].e1rm : 0;
@@ -523,7 +544,7 @@ function statsTrainingHtml() {
         ${lineChart(pts, COLORS[0], { emptyText: `Erst eine Einheit: ${fmtNum(Math.round(win[0].e1rm * 10) / 10)} kg e1RM am ${fmtShort(win[0].date)}` })}</div>`;
     }
   }
-  html += '<p class="small muted" style="margin:4px 6px">e1RM = geschätztes Maximalgewicht für eine Wiederholung, berechnet aus Gewicht, Wiederholungen und RIR.</p>';
+  html += '<p class="small muted" style="margin:4px 6px">e1RM = geschätztes Maximalgewicht für eine Wiederholung, berechnet aus Gewicht, Wiederholungen und RIR. Bewusst leichtere Einheiten (Tagesform, Schmerzen, Wiedereinstieg) fließen nicht in die Kurven ein.</p>';
   return html;
 }
 function statsBwHtml() {
@@ -561,7 +582,8 @@ function openProgress(exId) {
       const m = METRICS[UI.metric] || METRICS.e1rm;
       const bestW = h.reduce((b, x) => (x.top.weight || 0) > (b.top.weight || 0) ? x : b, h[0]);
       const best1 = h.reduce((b, x) => x.e1rm > b.e1rm ? x : b, h[0]);
-      const pts = h.map(x => ({ v: Math.round(m.get(x) * 10) / 10, ...dateLabels(x.date) }));
+      const hc = h.filter(x => !x.adj);
+      const pts = (hc.length ? hc : h).map(x => ({ v: Math.round(m.get(x) * 10) / 10, ...dateLabels(x.date) }));
       let body = `<div class="seg" style="margin-bottom:12px">${Object.entries(METRICS).map(([k, mm]) => `<button class="${UI.metric === k ? 'on' : ''}" data-act="metric" data-m="${k}">${mm.label}</button>`).join('')}</div>
         <div class="card stat-card" style="padding-top:8px">${lineChart(pts, COLORS[0])}</div>
         <div class="grid2" style="margin-bottom:12px">
@@ -569,7 +591,7 @@ function openProgress(exId) {
           <div class="stat"><div class="v">${fmtNum(Math.round(best1.e1rm * 10) / 10)}<span class="small muted"> kg</span></div><div class="l">Bestes e1RM · ${fmtShort(best1.date)}</div></div></div>
         <div class="sec">Verlauf</div><div class="list">`;
       for (const x of [...h].reverse()) {
-        body += `<button class="row" data-act="openSession" data-id="${x.sessionId}"><span class="grow"><div class="t small">${fmtDay(x.date)}</div>
+        body += `<button class="row" data-act="openSession" data-id="${x.sessionId}"><span class="grow"><div class="t small">${fmtDay(x.date)}${x.adj ? ' <span class="adj-mini">angepasst</span>' : ''}</div>
           <div class="hist-sets">${x.sets.map(st => `<span>${fmtNum(st.weight)} × ${st.reps}${st.rir != null ? ` <span class="muted">@${st.rir}</span>` : ''}</span>`).join('')}</div></span>${IC.chevR}</button>`;
       }
       body += '</div>';
@@ -650,7 +672,7 @@ function openSessMenu() {
       return {
         title: s.name,
         body: `<label class="field"><span>Datum des Trainings</span><input type="date" data-ch="sessDate" value="${s.date}"></label>
-          <div class="stack">${s.finishedAt ? '<button class="btn block" data-act="reopenSession">Training wieder öffnen</button>' : '<button class="btn white block" data-act="finishSession">Training beenden</button>'}
+          <div class="stack">${s.finishedAt ? '' : '<button class="btn block" data-act="ciEdit">Tagesform ändern</button>'}${s.finishedAt ? '<button class="btn block" data-act="reopenSession">Training wieder öffnen</button>' : '<button class="btn white block" data-act="finishSession">Training beenden</button>'}
           <button class="btn danger block" data-act="deleteSession">Training löschen</button></div>`
       };
     }
@@ -741,8 +763,8 @@ function exRowsHtml(list, mode) {
   }).join('') + '</div>';
 }
 function pickBtnLabel() { const n = UI.pick.sel.length; return n ? `${n} Übung${n > 1 ? 'en' : ''} hinzufügen` : 'Übungen auswählen'; }
-function openPicker(title, onDone) {
-  UI.pick = { sel: [], q: '', muscle: '', equip: '' };
+function openPicker(title, onDone, preset = {}) {
+  UI.pick = { sel: [], q: '', muscle: preset.muscle || '', equip: '' };
   openSheet({
     full: true,
     onDone,
@@ -814,6 +836,10 @@ function openSettings() {
         <button class="row" data-act="weekPlan"><span class="grow"><div class="t">Wochenplan</div></span>${IC.chevR}</button>
         <button class="row" data-act="templates"><span class="grow"><div class="t">Vorlagen</div><div class="s">${S.templates.map(t => esc(t.name)).join(', ')}</div></span>${IC.chevR}</button>
         <button class="row" data-act="catalog"><span class="grow"><div class="t">Übungskatalog</div></span>${IC.chevR}</button></div>
+        <div class="sec">Anpassung</div><div class="list">
+          <button class="row" data-act="comeback"><span class="grow"><div class="t">Wiedereinstieg</div><div class="s">${comebackInfo(todayISO()) ? 'Aktiv' : 'Ganzkörper mit weniger Gewicht nach einer Pause'}</div></span>${IC.chevR}</button>
+          <div class="row"><span class="grow"><div class="t">Tagesform abfragen</div><div class="s">Vor jedem Training nach Fitness und Schmerzen fragen</div></span>
+            <select data-ch="ciSetting" style="width:96px"><option value="1" ${S.settings.checkin ? 'selected' : ''}>An</option><option value="0" ${S.settings.checkin ? '' : 'selected'}>Aus</option></select></div></div>
         <div class="sec">Gewichte in deinem Gym</div><div class="list">${EQUIPMENT.map(eq => `<button class="row" data-act="editWeights" data-eq="${esc(eq)}">
           <span class="grow"><div class="t">${esc(eq)}</div><div class="s">${esc(weightSummary(S.equipmentWeights[eq]))}</div></span>${IC.chevR}</button>`).join('')}</div>
         <div class="sec">Progression</div><div class="card"><select data-ch="strategy">${Object.entries(Progression.STRATEGIES).map(([k, s]) => `<option value="${k}" ${S.settings.strategy === k ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select>
@@ -859,17 +885,21 @@ const VIEWS = { home: viewHome, training: viewTraining, stats: viewStats };
 function startOccurrence(o) {
   const run = runningSession();
   if (run && !confirm(`Es läuft bereits ein Training (${run.name}). Trotzdem ein neues starten?`)) return;
+  if (S.settings.checkin) { openCheckin({ o }); return; }
+  doStart(o, null);
+}
+function doStart(o, checkin) {
   closeAllSheets();
   UI.preview = null;
-  startFromOcc(o);
+  startFromOcc(o, checkin);
 }
 const A = {
   tab(el) { closeAllSheets(); UI.sessionId = null; UI.preview = null; UI.tab = el.dataset.tab; render({ top: true }); },
   closeSheet() { closeSheet(); },
   settings() { openSettings(); },
   streakInfo() {
-    const n = streak();
-    toast(n ? `${n} Woche${n > 1 ? 'n' : ''} in Folge alle geplanten Trainings geschafft` : 'Schaffe alle geplanten Trainings einer Woche, um deinen Streak zu starten');
+    const n = score();
+    toast(n ? `${n} Training${n > 1 ? 's' : ''} in Folge nach Plan absolviert. Ein verpasster Termin setzt den Score auf 0, ausgelassene zählen nicht.` : 'Absolviere deine geplanten Trainings, um deinen Score aufzubauen');
   },
   bwInfo() { toast('Am besten morgens nach dem Aufstehen wiegen'); },
 
@@ -1170,7 +1200,7 @@ const A = {
     closeAllSheets();
     UI.sessionId = null;
     render({ top: true });
-    toast(`Training gespeichert: ${doneSets(s)} Sätze in ${sessionMinutes(s)} Min`);
+    toast(`Training gespeichert: ${satz(doneSets(s))} in ${sessionMinutes(s)} Min`);
   },
   reopenSession() { const s = getSession(UI.sessionId); s.finishedAt = null; save(); closeSheet(); },
   deleteSession() {
@@ -1263,6 +1293,206 @@ const C = {
     r.readAsText(f);
   }
 };
+
+/* ---------- Tagesform ---------- */
+function checkinLabel(s) {
+  const ci = s.checkin;
+  if (!ci) return '';
+  const parts = [];
+  if (ci.fitness && ci.fitness !== 'normal') parts.push(FITNESS[ci.fitness].label);
+  if (ci.pain && ci.pain.length) parts.push(`Schmerzen: ${ci.pain.join(', ')}`);
+  return parts.join(' · ');
+}
+function adjTag(adj) {
+  if (adj.level === 'comeback') return `<div class="adj-tag cb">${esc(adj.reasons.join(' · '))}</div>`;
+  const cls = adj.level === 'pain' ? 'pain' : adj.level === 'sec' ? 'sec' : '';
+  return `<div class="adj-tag ${cls}">−${Math.round((1 - adj.pct) * 100)} % · ${esc(adj.reasons.join(' · '))}</div>`;
+}
+function adjBox(it, s) {
+  const a = it.adj;
+  const lines = [];
+  if (a.pct < 0.999) lines.push(`Gewicht −${Math.round((1 - a.pct) * 100)} %${a.full != null ? ` (normal ${fmtNum(a.full)} kg)` : ''}`);
+  if (it.sets.length < (a.fullSets || it.sets.length)) lines.push(`${a.fullSets - it.sets.length} ${a.fullSets - it.sets.length === 1 ? 'Satz' : 'Sätze'} weniger`);
+  if (a.level === 'pain' || a.level === 'comeback') lines.push('Ziel: obere Wdh-Grenze, RIR 3–4');
+  else if (a.level === 'fit') lines.push('Ziel: untere Wdh-Grenze');
+  const hint = a.level === 'pain'
+    ? 'Langsam und kontrolliert ausführen. Wenn es schmerzt: abbrechen oder die Übung ersetzen.'
+    : a.level === 'sec' ? 'Diese Übung belastet die schmerzende Muskelgruppe mit. Achte auf saubere Technik.'
+    : a.level === 'comeback' ? 'Wiedereinstieg: Fokus auf Muskelgefühl und Technik, nicht auf Gewicht.'
+    : 'Heute etwas leichter. Die nächste normale Einheit baut wieder auf deinem letzten vollen Training auf.';
+  const canReset = !it.sets.some(x => x.done);
+  return `<div class="adj-box ${a.level}"><div class="h">${esc(a.reasons.join(' · '))}</div><div>${lines.map(esc).join(' · ')}</div><div class="muted">${hint}</div>
+    <div class="adj-actions">${a.level === 'pain' || a.level === 'sec' ? '<button class="link" data-act="adjReplace">Übung ersetzen</button>' : ''}
+    ${canReset ? '<button class="link" data-act="adjReset">Anpassung aufheben</button>' : ''}</div></div>`;
+}
+/* ctx: { o } beim Start oder { sessionId } beim Ändern */
+function openCheckin(ctx) {
+  const s = ctx.sessionId && getSession(ctx.sessionId);
+  const prev = s && s.checkin;
+  ctx.fitness = prev ? prev.fitness : 'normal';
+  ctx.pain = prev ? [...(prev.pain || [])] : [];
+  openSheet({ ctx, render: renderCheckin });
+}
+function checkinPreview(ctx) {
+  let items, fake;
+  if (ctx.sessionId) {
+    const s = getSession(ctx.sessionId);
+    fake = { ...s, checkin: { fitness: ctx.fitness, pain: ctx.pain } };
+    items = s.items.filter(it => !it.sets.some(x => x.done)).map(it => ({ exerciseId: it.exerciseId }));
+  } else {
+    const tpl = tplById(ctx.o.templateId);
+    items = tpl ? tpl.items : [];
+    fake = { date: ctx.o.date, checkin: { fitness: ctx.fitness, pain: ctx.pain } };
+  }
+  const rows = [];
+  for (const it of items) {
+    const ex = exById(it.exerciseId);
+    if (!ex) continue;
+    const a = adjustmentFor({ ...fake, comeback: null }, ex);
+    if (!a.level) continue;
+    const bits = [];
+    if (a.pct < 0.999) bits.push(`−${Math.round((1 - a.pct) * 100)} %`);
+    if (a.setDelta) bits.push(`${a.setDelta} Satz`);
+    rows.push(`<div class="ci-row ${a.level}"><span>${esc(ex.name)}</span><b>${bits.join(', ') || 'angepasst'}</b></div>`);
+  }
+  return rows;
+}
+function renderCheckin(ctx) {
+  const isStart = !!ctx.o;
+  let body = `<div class="ci-title">Wie fühlst du dich heute?</div><div class="ci-grid">${Object.entries(FITNESS).map(([k, f]) =>
+    `<button class="ci-opt${ctx.fitness === k ? ' on' : ''}" data-act="ciFit" data-v="${k}"><b>${f.label}</b><span>${f.sub}</span></button>`).join('')}</div>
+    <div class="sec">Schmerzen oder Zwicken?</div>
+    <div class="chips"><button class="chip${ctx.pain.length ? '' : ' on'}" data-act="ciPain" data-m="">Keine</button>${MUSCLES.map(m =>
+      `<button class="chip${ctx.pain.includes(m) ? ' on' : ''}" data-act="ciPain" data-m="${esc(m)}">${esc(m)}</button>`).join('')}</div>`;
+  const rows = checkinPreview(ctx);
+  body += `<div class="sec">Anpassungen</div>${rows.length
+    ? `<div class="ci-list">${rows.join('')}</div><p class="small muted" style="margin:8px 4px 0">Übungen für schmerzende Muskelgruppen: −50 % Gewicht, 1 Satz weniger, mehr Wiederholungen. Mitbelastete Übungen: −25 %. Leichtere Einheiten senken deine späteren Vorschläge nicht.</p>`
+    : '<div class="card small muted">Keine Anpassung, du trainierst nach Plan.</div>'}`;
+  const sess = ctx.sessionId && getSession(ctx.sessionId);
+  if (sess && sess.comeback && rows.length) body = body.replace('<div class="sec">Anpassungen</div>', '<div class="sec">Anpassungen (zusätzlich zum Wiedereinstieg)</div>');
+  return { bare: true, body, foot: `<button class="btn white spread block" data-act="ciGo">${isStart ? 'Training starten' : 'Übernehmen'} ${IC.play}</button>` };
+}
+
+/* ---------- Wiedereinstieg ---------- */
+function comebackCardHtml() {
+  const cb = comebackInfo(todayISO());
+  if (cb) {
+    const c = S.comeback;
+    const total = c.weeks * 7, done = Math.min(total, daysBetween(c.startDate, todayISO()) + 1);
+    return `<div class="sec">Wiedereinstieg</div><button class="card cb-card tap" data-act="comeback">
+      <div class="t">Woche ${cb.week} von ${cb.weeks} · ${Math.round(cb.pct * 100)} % Gewicht</div>
+      <div class="cb-bar"><i style="width:${Math.round(done / total * 100)}%"></i></div>
+      <div class="s">Ganzkörper an deinen Trainingstagen bis ${fmtDay(cb.end)}, danach wieder dein normaler Plan.</div></button>`;
+  }
+  if (S.comeback && S.comeback.active && todayISO() < S.comeback.startDate) {
+    return `<button class="card cb-card tap" data-act="comeback"><div class="t">Wiedereinstieg ab ${fmtDay(S.comeback.startDate)}</div><div class="s">${S.comeback.weeks} Woche${S.comeback.weeks > 1 ? 'n' : ''}, Start mit ${S.comeback.startPct} %</div></button>`;
+  }
+  return `<button class="card cb-slim tap" data-act="comeback"><span class="grow"><div class="t">Länger pausiert?</div><div class="s">Wiedereinstieg mit Ganzkörper und weniger Gewicht</div></span>${IC.chevR}</button>`;
+}
+function rampText(weeks, startPct) {
+  const out = [];
+  for (let w = 0; w < weeks; w++) out.push(`W${w + 1}: ${Math.round(weeks > 1 ? startPct + (COMEBACK_END_PCT - startPct) * w / (weeks - 1) : startPct)} %`);
+  return out.join(' · ');
+}
+function openComeback() {
+  const t = todayISO();
+  const c = S.comeback;
+  const active = !!(c && c.active);
+  ensureComebackTemplate();
+  save();
+  openSheet({
+    full: true,
+    ctx: active ? { preset: null, weeks: c.weeks, startPct: c.startPct, startDate: c.startDate } : { preset: 'mid', weeks: 2, startPct: 60, startDate: t },
+    render(ctx) {
+      const tpl = ensureComebackTemplate();
+      const isActive = !!(S.comeback && S.comeback.active);
+      const hasPlan = S.plans.some(p => p.slots.length);
+      let body = `<p class="small muted" style="margin-top:0">Nach einer Pause trainierst du ein paar Wochen Ganzkörper mit deutlich weniger Gewicht, um das Muskelgefühl zurückzubekommen und Verletzungen zu vermeiden. An deinen geplanten Trainingstagen steht in dieser Zeit die Ganzkörper-Vorlage statt deines normalen Trainings. Das Gewicht steigt jede Woche, danach geht es automatisch mit deinem Plan weiter.</p>`;
+      if (!hasPlan) body += `<div class="hint small">Du hast noch keinen Wochenplan. Lege ihn fest, damit die Ganzkörper-Trainings im Kalender erscheinen.<div style="margin-top:10px"><button class="btn sm accent" data-act="weekPlan">Wochenplan festlegen</button></div></div>`;
+      body += `<div class="sec">Wie lange hast du pausiert?</div><div class="stack" style="margin-bottom:12px">${Object.entries(COMEBACK_PRESETS).map(([k, p]) =>
+        `<button class="ci-opt row-opt${ctx.preset === k ? ' on' : ''}" data-act="cbPreset" data-v="${k}"><b>${p.label}</b><span>${p.weeks} Woche${p.weeks > 1 ? 'n' : ''} · Start mit ${p.startPct} %</span></button>`).join('')}</div>
+        <div class="card"><div class="ti-ctrl" style="margin-top:0"><span class="lab">Dauer</span>
+          <span><span class="stepper"><button data-act="cbStep" data-f="weeks" data-d="-1">−</button><span class="v">${ctx.weeks} Wo.</span><button data-act="cbStep" data-f="weeks" data-d="1">+</button></span></span>
+          <span class="lab">Start-Gewicht</span>
+          <span><span class="stepper"><button data-act="cbStep" data-f="startPct" data-d="-5">−</button><span class="v">${ctx.startPct} %</span><button data-act="cbStep" data-f="startPct" data-d="5">+</button></span></span>
+          <span class="lab">Beginn</span><span><input type="date" data-ch="cbDate" value="${ctx.startDate}" style="max-width:180px"></span></div>
+          <p class="small muted" style="margin:12px 0 0">${rampText(ctx.weeks, ctx.startPct)}, jeweils bezogen auf dein letztes normales Training. Übungen ohne Historie: leichtes Startgewicht selbst wählen.</p></div>
+        <div class="sec">Ganzkörper-Vorlage</div><div class="list"><button class="row" data-act="editTpl" data-id="${tpl.id}">
+          <span class="wc-icon" style="width:44px;height:44px;border-radius:12px;background:${hexA(tpl.color, .22)};color:${tpl.color}">${IC.dumbbell}</span>
+          <span class="grow"><div class="t">${esc(tpl.name)}</div><div class="s">${tpl.items.map(it => esc((exById(it.exerciseId) || {}).name || '')).join(', ') || 'Noch keine Übungen'}</div></span>${IC.chevR}</button></div>
+        <div class="stack" style="margin-top:16px"><button class="btn white block" data-act="cbStart">${isActive ? 'Änderungen speichern' : 'Wiedereinstieg starten'}</button>
+        ${isActive ? '<button class="btn danger block" data-act="cbEnd">Wiedereinstieg beenden</button>' : ''}</div>`;
+      return { title: 'Wiedereinstieg', body };
+    }
+  });
+}
+
+Object.assign(A, {
+  ciFit(el) { topSheet().ctx.fitness = el.dataset.v; renderSheets(); },
+  ciPain(el) {
+    const c = topSheet().ctx, m = el.dataset.m;
+    if (!m) c.pain = [];
+    else { const i = c.pain.indexOf(m); if (i >= 0) c.pain.splice(i, 1); else c.pain.push(m); }
+    renderSheets();
+  },
+  ciGo() {
+    const c = topSheet().ctx;
+    const checkin = { fitness: c.fitness, pain: [...c.pain] };
+    if (c.o) { doStart(c.o, checkin); return; }
+    const s = getSession(c.sessionId);
+    s.checkin = checkin;
+    s.items = s.items.map(it => rebuildItem(s, it));
+    save(); closeAllSheets(); render(); toast('Tagesform übernommen');
+  },
+  ciEdit() { closeAllSheets(); openCheckin({ sessionId: UI.sessionId }); },
+  adjReset() {
+    const s = getSession(UI.sessionId);
+    const c = topSheet().ctx;
+    const i = s.items.findIndex(x => x.id === c.itemId);
+    s.items[i] = rebuildItem(s, s.items[i], { noAdjust: true });
+    c.active = 0;
+    save(); renderSheets(); render(); toast('Anpassung aufgehoben');
+  },
+  adjReplace() {
+    const s = getSession(UI.sessionId);
+    const itemId = topSheet().ctx.itemId;
+    const it = s.items.find(x => x.id === itemId);
+    const ex = exById(it.exerciseId);
+    closeAllSheets();
+    openPicker('Übung ersetzen', ids => {
+      const i = s.items.findIndex(x => x.id === itemId);
+      if (i < 0) return;
+      const fresh = ids.map(id => makeItem(exById(id), it.planSets || it.sets.length, it.repMin, it.repMax, s));
+      s.items.splice(i, 1, ...fresh);
+      toast(`Ersetzt durch ${fresh.map(x => x.name).join(', ')}`);
+    }, { muscle: ex ? ex.muscle : '' });
+  },
+  comeback() { openComeback(); },
+  cbPreset(el) { const c = topSheet().ctx, p = COMEBACK_PRESETS[el.dataset.v]; Object.assign(c, { preset: el.dataset.v, weeks: p.weeks, startPct: p.startPct }); renderSheets(); },
+  cbStep(el) {
+    const c = topSheet().ctx, d = Number(el.dataset.d);
+    if (el.dataset.f === 'weeks') c.weeks = Math.min(6, Math.max(1, c.weeks + d));
+    else c.startPct = Math.min(90, Math.max(30, c.startPct + d));
+    c.preset = null; renderSheets();
+  },
+  cbStart() {
+    const c = topSheet().ctx;
+    const tpl = ensureComebackTemplate();
+    if (!tpl.items.length) { toast('Die Ganzkörper-Vorlage hat noch keine Übungen'); return; }
+    S.comeback = { active: true, startDate: c.startDate || todayISO(), weeks: c.weeks, startPct: c.startPct, templateId: tpl.id };
+    save(); closeAllSheets(); render({ top: true });
+    toast(`Wiedereinstieg aktiv: ${c.weeks} Woche${c.weeks > 1 ? 'n' : ''}, Start mit ${c.startPct} %`);
+  },
+  cbEnd() {
+    if (!confirm('Wiedereinstieg beenden? Ab sofort gilt wieder dein normaler Plan.')) return;
+    S.comeback.active = false;
+    save(); closeAllSheets(); render({ top: true }); toast('Wiedereinstieg beendet');
+  }
+});
+Object.assign(C, {
+  ciSetting(el) { S.settings.checkin = el.value === '1'; save(); },
+  cbDate(el) { if (el.value) topSheet().ctx.startDate = el.value; }
+});
 
 async function exportData() {
   const json = JSON.stringify(S, null, 1);

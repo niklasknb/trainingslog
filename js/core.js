@@ -1,7 +1,7 @@
 'use strict';
 /* Trainingslog – App-Logik (Vanilla JS, keine Abhängigkeiten) */
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const WD_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const WD_LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -67,7 +67,8 @@ function defaultState() {
     overrides: {},
     extras: [],
     sessions: [],
-    settings: { strategy: 'same', bwStep: 0.1 },
+    settings: { strategy: 'same', bwStep: 0.1, checkin: true },
+    comeback: null,
     bodyweights: {},
     lastExport: null
   };
@@ -83,6 +84,7 @@ function migrate(s) {
   const remap = { '#ff7a1a': COLORS[0], '#3b8cff': COLORS[1], '#3ccf7a': COLORS[2], '#b26bff': COLORS[3] };
   for (const t of s.templates) if (remap[t.color]) t.color = remap[t.color];
   for (const x of s.sessions) if (remap[x.color]) x.color = remap[x.color];
+  if (s.comeback && s.comeback.active && todayISO() > addDays(s.comeback.startDate, s.comeback.weeks * 7 - 1)) s.comeback.active = false;
   return s;
 }
 
@@ -154,7 +156,7 @@ function occurrences(start, end) {
       const key = d + '|' + slot.id;
       const ov = S.overrides[key];
       if (ov && ov.date && ov.date !== d) continue;
-      out.push({ key, origDate: d, date: d, templateId: slot.templateId, skipped: !!(ov && ov.skipped) });
+      out.push({ key, origDate: d, date: d, templateId: comebackTpl(d) || slot.templateId, skipped: !!(ov && ov.skipped) });
     }
   }
   for (const [key, ov] of Object.entries(S.overrides)) {
@@ -164,7 +166,7 @@ function occurrences(start, end) {
     const plan = planFor(origDate);
     const slot = plan && plan.slots.find(s => s.id === key.slice(11));
     if (!slot) continue;
-    out.push({ key, origDate, date: ov.date, templateId: slot.templateId, moved: true, skipped: !!ov.skipped });
+    out.push({ key, origDate, date: ov.date, templateId: comebackTpl(ov.date) || slot.templateId, moved: true, skipped: !!ov.skipped });
   }
   for (const x of S.extras) {
     if (x.date >= start && x.date <= end) out.push({ key: 'x|' + x.id, extraId: x.id, origDate: x.date, date: x.date, templateId: x.templateId, extra: true });
@@ -211,21 +213,132 @@ function setSkipped(o, skipped) {
 }
 
 /* ---------- Trainings-Logik ---------- */
-function makeItem(ex, setCount, repMin, repMax, session) {
-  const sug = Progression.suggest(S, {
-    exerciseId: ex.id, excludeSessionId: session.id, beforeDate: session.date,
-    setCount, repMin, repMax, weights: weightsFor(ex)
-  });
-  return {
-    id: uid(), exerciseId: ex.id, name: ex.name, repMin, repMax,
-    sets: sug.sets.map(x => ({ weight: x.weight, reps: x.reps, rir: null, done: false, sugg: true, sw: x.weight, sr: x.reps }))
-  };
+/* ---------- Tagesform & Wiedereinstieg ---------- */
+const FITNESS = {
+  top: { label: 'Top fit', sub: 'Plan wie vorgesehen', pct: 1, setDelta: 0, reps: null },
+  normal: { label: 'Normal', sub: 'Plan wie vorgesehen', pct: 1, setDelta: 0, reps: null },
+  tired: { label: 'Etwas müde', sub: '−10 % Gewicht, untere Wdh-Grenze', pct: 0.9, setDelta: 0, reps: 'min' },
+  bad: { label: 'Angeschlagen', sub: '−20 % Gewicht, 1 Satz weniger', pct: 0.8, setDelta: -1, reps: 'min' }
+};
+const PAIN_PCT = 0.5;        // Übung trainiert direkt die schmerzende Muskelgruppe
+const PAIN_SEC_PCT = 0.75;   // schmerzende Muskelgruppe ist mitbelastet
+const COMEBACK_END_PCT = 85; // Intensität in der letzten Wiedereinstiegswoche
+const COMEBACK_PRESETS = {
+  short: { label: '2–4 Wochen', weeks: 1, startPct: 70 },
+  mid: { label: '1–3 Monate', weeks: 2, startPct: 60 },
+  long: { label: 'Über 3 Monate', weeks: 3, startPct: 50 }
+};
+const COMEBACK_EXERCISES = ['c-beinpresse', 'c-brustpresse-maschine', 'c-latzug-breit', 'c-rudermaschine-brustgestuetzt', 'c-schulterpresse-maschine', 'c-beinbeuger-sitzend', 'c-kabel-crunches'];
+
+/* Muskelgruppen, die eine Übung neben ihrer Hauptmuskelgruppe stark mitbelastet */
+function secondaryMuscles(ex) {
+  const n = norm(ex.name), m = ex.muscle, out = new Set();
+  const has = re => re.test(n);
+  const press = has(/druck|press|dips|liegestutz|push/) && !has(/beinpresse|wadenheben/);
+  if (press && ['Brust', 'Schultern', 'Trizeps'].includes(m)) { if (m !== 'Schultern') out.add('Schultern'); if (m !== 'Trizeps') out.add('Trizeps'); }
+  if (has(/rudern|row|klimmz|chin|latzug|pull-up|pulldown/) && ['Latissimus', 'Oberer Rücken'].includes(m)) { out.add('Bizeps'); out.add('Unterarme'); }
+  if (has(/vorgebeugt|pendlay|t-bar|meadows/)) out.add('Unterer Rücken');
+  if (has(/kreuzheben|good morning|rack pull|swing/)) { out.add('Unterer Rücken'); out.add('Gesäß'); out.add('Beinbizeps'); }
+  if (has(/kniebeug|squat|ausfallschritt|split|step-up|beinpresse|hackenschmidt|lunge/) && m === 'Quadrizeps') { out.add('Gesäß'); out.add('Adduktoren'); }
+  if (has(/kniebeug|squat|good morning/) && ex.equipment === 'Langhantel') out.add('Unterer Rücken');
+  if (has(/hip thrust|glute bridge/)) out.add('Beinbizeps');
+  if (has(/curl/) && m === 'Bizeps') out.add('Unterarme');
+  if (has(/shrug|farmer/)) out.add('Unterarme');
+  out.delete(m);
+  return [...out];
 }
-function createSession(tpl, date, plannedKey) {
+
+function comebackInfo(date) {
+  const c = S.comeback;
+  if (!c || !c.active) return null;
+  const end = addDays(c.startDate, c.weeks * 7 - 1);
+  if (date < c.startDate || date > end) return null;
+  const week = Math.floor(daysBetween(c.startDate, date) / 7);
+  const pct = c.weeks > 1 ? c.startPct + (COMEBACK_END_PCT - c.startPct) * week / (c.weeks - 1) : c.startPct;
+  return { week: week + 1, weeks: c.weeks, pct: Math.round(pct) / 100, end, templateId: c.templateId };
+}
+function comebackTpl(date) {
+  const ci = comebackInfo(date);
+  return ci && tplById(ci.templateId) ? ci.templateId : null;
+}
+function ensureComebackTemplate() {
+  let t = S.comeback && tplById(S.comeback.templateId);
+  if (!t) t = S.templates.find(x => x.comeback);
+  if (!t) {
+    t = { id: uid(), name: 'Ganzkörper', color: COLORS[6], comeback: true, items: [] };
+    for (const id of COMEBACK_EXERCISES) if (exById(id)) t.items.push({ id: uid(), exerciseId: id, sets: 2, repMin: 12, repMax: 15 });
+    S.templates.push(t);
+  }
+  return t;
+}
+
+/* Anpassung einer Übung an Wiedereinstieg, Tagesform und Schmerzen */
+const ADJ_RANK = { comeback: 1, fit: 2, sec: 3, pain: 4 };
+function adjustmentFor(session, ex) {
+  let pct = 1, setDelta = 0, reps = null, level = null;
+  const reasons = [];
+  const bump = l => { if (!level || ADJ_RANK[l] > ADJ_RANK[level]) level = l; };
+  if (session.comeback) { pct *= session.comeback.pct; reps = 'max'; reasons.push(`Wiedereinstieg ${Math.round(session.comeback.pct * 100)} %`); bump('comeback'); }
+  const ci = session.checkin;
+  if (ci) {
+    const f = FITNESS[ci.fitness] || FITNESS.normal;
+    if (f.pct < 1 || f.setDelta) { pct *= f.pct; setDelta += f.setDelta; if (f.reps && !reps) reps = f.reps; reasons.push(f.label); bump('fit'); }
+    const pain = ci.pain || [];
+    if (pain.includes(ex.muscle)) {
+      pct *= PAIN_PCT; setDelta = Math.min(setDelta, 0) - 1; reps = 'max';
+      reasons.push(`Schmerzen ${ex.muscle}`); bump('pain');
+    } else {
+      const sec = secondaryMuscles(ex).filter(m => pain.includes(m));
+      if (sec.length) { pct *= PAIN_SEC_PCT; reasons.push(`${sec.join(', ')} mitbelastet`); bump('sec'); }
+    }
+  }
+  return { pct, setDelta, reps, level, reasons };
+}
+function snapDown(w, list) {
+  if (w == null) return null;
+  if (!list || !list.length) return Math.max(0, Math.floor(w * 2) / 2);
+  const sorted = [...list].sort((a, b) => a - b);
+  let best = null;
+  for (const v of sorted) if (v <= w + 1e-9) best = v;
+  return best == null ? sorted[0] : best;
+}
+function makeItem(ex, setCount, repMin, repMax, session, opts = {}) {
+  const adj = opts.noAdjust ? { pct: 1, setDelta: 0, reps: null, level: null, reasons: [] } : adjustmentFor(session, ex);
+  const weights = weightsFor(ex);
+  // Basis: letzte Einheit ohne Anpassung. Gibt es keine, die letzte angepasste Einheit so wie sie war.
+  const clean = Progression.lastPerformance(S, ex.id, session.id, session.date, true);
+  const last = clean || Progression.lastPerformance(S, ex.id, session.id, session.date);
+  let pct = adj.pct;
+  if (!clean && last && session.comeback && !opts.noAdjust) pct /= session.comeback.pct;
+  const n = Math.max(1, setCount + adj.setDelta);
+  const base = Progression.suggest(S, { last, setCount: n, repMin, repMax, weights }).sets;
+  const sets = base.map(x => {
+    const w = x.weight == null ? null : pct < 0.999 ? snapDown(x.weight * pct, weights) : x.weight;
+    const r = adj.reps === 'min' ? repMin : adj.reps === 'max' ? repMax : x.reps;
+    return { weight: w, reps: r, rir: null, done: false, sugg: true, sw: w, sr: r };
+  });
+  const item = { id: uid(), exerciseId: ex.id, name: ex.name, repMin, repMax, planSets: setCount, sets };
+  if (adj.level) item.adj = { pct: Math.round(pct * 100) / 100, level: adj.level, reasons: adj.reasons, full: base[0] ? base[0].weight : null, fullSets: setCount };
+  return item;
+}
+function isAdjusted(s, it) { return !!(it.adj || s.comeback); }
+/* Item neu berechnen (z. B. nach geänderter Tagesform), nur solange kein Satz erledigt ist */
+function rebuildItem(s, it, opts) {
+  if (it.sets.some(x => x.done)) return it;
+  const ex = exById(it.exerciseId);
+  if (!ex) return it;
+  const fresh = makeItem(ex, it.planSets || it.sets.length, it.repMin, it.repMax, s, opts);
+  fresh.id = it.id;
+  return fresh;
+}
+function createSession(tpl, date, plannedKey, checkin) {
   const s = {
     id: uid(), date, templateId: tpl ? tpl.id : null, name: tpl ? tpl.name : 'Training', color: tpl ? tpl.color : COLORS[2],
     plannedKey, startedAt: Date.now(), finishedAt: null, items: []
   };
+  if (checkin) s.checkin = checkin;
+  const cb = comebackInfo(date);
+  if (cb && tpl && tpl.id === cb.templateId) s.comeback = { pct: cb.pct, week: cb.week, weeks: cb.weeks };
   if (tpl) for (const it of tpl.items) {
     const ex = exById(it.exerciseId);
     if (ex) s.items.push(makeItem(ex, it.sets, it.repMin, it.repMax, s));
@@ -233,14 +346,14 @@ function createSession(tpl, date, plannedKey) {
   S.sessions.push(s);
   return s;
 }
-function startFromOcc(o) {
+function startFromOcc(o, checkin) {
   const t = todayISO();
   let date = o.date;
   if (o.date > t) { moveOcc(o, t); date = t; }
   const tpl = tplById(o.templateId);
   if (!tpl) { toast('Die Vorlage existiert nicht mehr'); return; }
   if (!tpl.items.length) toast('Die Vorlage ist leer – füge Übungen im Training hinzu');
-  const s = createSession(tpl, date, o.key);
+  const s = createSession(tpl, date, o.key, checkin);
   save();
   openSession(s.id);
 }
@@ -273,7 +386,7 @@ function exerciseHistory(exId) {
         volume += w * x.reps;
         maxReps = Math.max(maxReps, x.reps);
       }
-      res.push({ date: s.date, sessionId: s.id, finishedAt: s.finishedAt, sets, top, e1rm: best1rm, volume, maxReps });
+      res.push({ date: s.date, sessionId: s.id, finishedAt: s.finishedAt, sets, top, e1rm: best1rm, volume, maxReps, adj: isAdjusted(s, it) });
     }
   }
   return res.sort((a, b) => (a.date + a.finishedAt).localeCompare(b.date + b.finishedAt));
