@@ -1,7 +1,7 @@
 'use strict';
 /* Trainingslog – App-Logik (Vanilla JS, keine Abhängigkeiten) */
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const REPO = 'niklasknb/trainingslog';
 const APP_URL = 'https://niklasknb.github.io/trainingslog/';
 const WD_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -69,7 +69,7 @@ function defaultState() {
     overrides: {},
     extras: [],
     sessions: [],
-    settings: { strategy: 'same', bwStep: 0.1, checkin: true },
+    settings: { strategy: 'double', progV: 2, bwStep: 0.1, checkin: true },
     comeback: null,
     bodyweights: {},
     lastExport: null
@@ -79,6 +79,8 @@ function defaultState() {
 function migrate(s) {
   const d = defaultState();
   for (const k of Object.keys(d)) if (s[k] == null) s[k] = d[k];
+  // Ab 2.3 ist Double Progression Standard; danach zählt die Wahl in den Einstellungen
+  if (!s.settings.progV) s.settings = { ...s.settings, strategy: 'double' };
   s.settings = { ...d.settings, ...s.settings };
   for (const eq of EQUIPMENT) if (!Array.isArray(s.equipmentWeights[eq])) s.equipmentWeights[eq] = [...DEFAULT_WEIGHTS[eq]];
   const have = new Set(s.exercises.map(e => e.id));
@@ -217,11 +219,14 @@ function setSkipped(o, skipped) {
 /* ---------- Trainings-Logik ---------- */
 /* ---------- Tagesform & Wiedereinstieg ---------- */
 const FITNESS = {
-  top: { label: 'Top fit', sub: 'Plan wie vorgesehen', pct: 1, setDelta: 0, reps: null },
-  normal: { label: 'Normal', sub: 'Plan wie vorgesehen', pct: 1, setDelta: 0, reps: null },
-  tired: { label: 'Etwas müde', sub: '−10 % Gewicht, untere Wdh-Grenze', pct: 0.9, setDelta: 0, reps: 'min' },
-  bad: { label: 'Angeschlagen', sub: '−20 % Gewicht, 1 Satz weniger', pct: 0.8, setDelta: -1, reps: 'min' }
+  top: { label: 'Top fit', sub: 'Plan wie vorgesehen, RIR 1', pct: 1, setDelta: 0, reps: null, rir: 1 },
+  normal: { label: 'Normal', sub: 'Plan wie vorgesehen, RIR 1', pct: 1, setDelta: 0, reps: null, rir: 1 },
+  tired: { label: 'Etwas müde', sub: '−10 % Gewicht, untere Wdh-Grenze, RIR 2', pct: 0.9, setDelta: 0, reps: 'min', rir: 2 },
+  bad: { label: 'Angeschlagen', sub: '−20 % Gewicht, 1 Satz weniger, RIR 3', pct: 0.8, setDelta: -1, reps: 'min', rir: 3 }
 };
+const RIR_COMEBACK = 3, RIR_PAIN = 4, RIR_PAIN_SEC = 3;
+/* Übungen, bei denen das Gewicht unterstützt: weniger Gewicht ist schwerer */
+const isAssisted = ex => /^assistierte/.test(norm(ex.name));
 const PAIN_PCT = 0.5;        // Übung trainiert direkt die schmerzende Muskelgruppe
 const PAIN_SEC_PCT = 0.75;   // schmerzende Muskelgruppe ist mitbelastet
 const COMEBACK_END_PCT = 85; // Intensität in der letzten Wiedereinstiegswoche
@@ -277,24 +282,26 @@ function ensureComebackTemplate() {
 /* Anpassung einer Übung an Wiedereinstieg, Tagesform und Schmerzen */
 const ADJ_RANK = { comeback: 1, fit: 2, sec: 3, pain: 4 };
 function adjustmentFor(session, ex) {
-  let pct = 1, setDelta = 0, reps = null, level = null;
+  let pct = 1, setDelta = 0, reps = null, level = null, rir = Progression.TARGET_RIR;
   const reasons = [];
   const bump = l => { if (!level || ADJ_RANK[l] > ADJ_RANK[level]) level = l; };
-  if (session.comeback) { pct *= session.comeback.pct; reps = 'max'; reasons.push(`Wiedereinstieg ${Math.round(session.comeback.pct * 100)} %`); bump('comeback'); }
+  if (session.comeback) { pct *= session.comeback.pct; reps = 'max'; rir = Math.max(rir, RIR_COMEBACK); reasons.push(`Wiedereinstieg ${Math.round(session.comeback.pct * 100)} %`); bump('comeback'); }
   const ci = session.checkin;
   if (ci) {
     const f = FITNESS[ci.fitness] || FITNESS.normal;
+    rir = Math.max(rir, f.rir);
     if (f.pct < 1 || f.setDelta) { pct *= f.pct; setDelta += f.setDelta; if (f.reps && !reps) reps = f.reps; reasons.push(f.label); bump('fit'); }
     const pain = ci.pain || [];
     if (pain.includes(ex.muscle)) {
-      pct *= PAIN_PCT; setDelta = Math.min(setDelta, 0) - 1; reps = 'max';
+      pct *= PAIN_PCT; setDelta = Math.min(setDelta, 0) - 1; reps = 'max'; rir = Math.max(rir, RIR_PAIN);
       reasons.push(`Schmerzen ${ex.muscle}`); bump('pain');
     } else {
       const sec = secondaryMuscles(ex).filter(m => pain.includes(m));
-      if (sec.length) { pct *= PAIN_SEC_PCT; reasons.push(`${sec.join(', ')} mitbelastet`); bump('sec'); }
+      if (sec.length) { pct *= PAIN_SEC_PCT; rir = Math.max(rir, RIR_PAIN_SEC); reasons.push(`${sec.join(', ')} mitbelastet`); bump('sec'); }
     }
   }
-  return { pct, setDelta, reps, level, reasons };
+  if (isAssisted(ex)) pct = 1; // weniger Unterstützung wäre schwerer statt leichter
+  return { pct, setDelta, reps, rir, level, reasons };
 }
 function snapDown(w, list) {
   if (w == null) return null;
@@ -305,22 +312,28 @@ function snapDown(w, list) {
   return best == null ? sorted[0] : best;
 }
 function makeItem(ex, setCount, repMin, repMax, session, opts = {}) {
-  const adj = opts.noAdjust ? { pct: 1, setDelta: 0, reps: null, level: null, reasons: [] } : adjustmentFor(session, ex);
+  const adj = opts.noAdjust ? { pct: 1, setDelta: 0, reps: null, rir: Progression.TARGET_RIR, level: null, reasons: [] } : adjustmentFor(session, ex);
   const weights = weightsFor(ex);
   // Basis: letzte Einheit ohne Anpassung. Gibt es keine, die letzte angepasste Einheit so wie sie war.
   const clean = Progression.lastPerformance(S, ex.id, session.id, session.date, true);
   const last = clean || Progression.lastPerformance(S, ex.id, session.id, session.date);
   let pct = adj.pct;
-  if (!clean && last && session.comeback && !opts.noAdjust) pct /= session.comeback.pct;
+  if (!clean && last && session.comeback && !opts.noAdjust && !isAssisted(ex)) pct /= session.comeback.pct;
   const n = Math.max(1, setCount + adj.setDelta);
-  const base = Progression.suggest(S, { last, setCount: n, repMin, repMax, weights }).sets;
+  // Gesteigert wird nur an normalen Tagen und nur auf Basis einer normalen Einheit
+  const sug = Progression.suggest(S, {
+    last, setCount: n, repMin, repMax, weights, allowRaise: !adj.level && !!clean,
+    weightDir: isAssisted(ex) ? -1 : 1, bodyweight: ex.equipment === 'Körpergewicht'
+  });
+  const base = sug.sets;
   const sets = base.map(x => {
     const w = x.weight == null ? null : pct < 0.999 ? snapDown(x.weight * pct, weights) : x.weight;
     const r = adj.reps === 'min' ? repMin : adj.reps === 'max' ? repMax : x.reps;
-    return { weight: w, reps: r, rir: null, done: false, sugg: true, sw: w, sr: r };
+    return { weight: w, reps: r, rir: adj.rir, done: false, sugg: true, sw: w, sr: r, srir: adj.rir };
   });
   const item = { id: uid(), exerciseId: ex.id, name: ex.name, repMin, repMax, planSets: setCount, sets };
-  if (adj.level) item.adj = { pct: Math.round(pct * 100) / 100, level: adj.level, reasons: adj.reasons, full: base[0] ? base[0].weight : null, fullSets: setCount };
+  if (!adj.level && sug.info && last) item.prog = { ...sug.info, date: last.date };
+  if (adj.level) item.adj = { rir: adj.rir, pct: Math.round(pct * 100) / 100, level: adj.level, reasons: adj.reasons, full: base[0] ? base[0].weight : null, fullSets: setCount };
   return item;
 }
 function isAdjusted(s, it) { return !!(it.adj || s.comeback); }

@@ -50,7 +50,49 @@ const Progression = (() => {
     return best;
   }
 
+  const TARGET_RIR = 1; // Standard-Ziel für Wiederholungen in Reserve
+
+  /* Double Progression: erst Wiederholungen bis zur oberen Grenze steigern, dann das Gewicht.
+     ctx.allowRaise ist false an angepassten Tagen und wenn nur angepasste Einheiten vorliegen.
+     ctx.weightDir ist -1, wenn weniger Gewicht schwerer ist (assistierte Klimmzüge).
+     ctx.bodyweight: ohne Zusatzgewicht wird nicht automatisch Gewicht ergänzt. */
+  function doubleProgression(ctx) {
+    if (!ctx.last) return { sets: Array.from({ length: ctx.setCount }, () => ({ weight: null, reps: ctx.repMin })), info: { type: 'start' } };
+    const dir = ctx.weightDir || 1;
+    const refs = Array.from({ length: ctx.setCount }, (_, i) => ctx.last.sets[i] || ctx.last.sets[ctx.last.sets.length - 1]);
+    const complete = ctx.last.sets.length >= ctx.setCount;
+    const allTop = complete && refs.every(r => r.reps >= ctx.repMax);
+    const rirOk = refs.every(r => r.rir == null || r.rir >= TARGET_RIR);
+    if (allTop && rirOk && ctx.allowRaise !== false) {
+      const next = refs.map(r => {
+        if (ctx.bodyweight && !r.weight) return r.weight || 0;
+        const n = nextWeight(r.weight, ctx.weights, dir);
+        return (n - r.weight) * dir > 1e-9 ? n : snap(r.weight, ctx.weights);
+      });
+      const moved = refs.map((r, i) => (next[i] - (r.weight || 0)) * dir > 1e-9);
+      if (moved.some(Boolean)) {
+        const k = moved.indexOf(true);
+        return {
+          sets: next.map((w, i) => ({ weight: w, reps: moved[i] ? ctx.repMin : ctx.repMax })),
+          info: { type: 'up', diff: Math.round((next[k] - (refs[k].weight || 0)) * 100) / 100 }
+        };
+      }
+      return { sets: next.map(w => ({ weight: w, reps: ctx.repMax })), info: { type: 'max' } };
+    }
+    const sets = refs.map(r => {
+      // RIR 0: gleiche Wdh, aber mit Reserve. RIR 1–2: eine mehr. Ab RIR 3: zwei mehr.
+      const add = r.rir === 0 ? 0 : r.rir >= 3 ? 2 : 1;
+      return { weight: snap(r.weight, ctx.weights), reps: clamp(r.reps + add, ctx.repMin, ctx.repMax) };
+    });
+    return { sets, info: { type: allTop && !rirOk ? 'rir' : 'reps' } };
+  }
+
   const STRATEGIES = {
+    double: {
+      label: 'Double Progression',
+      description: 'Du steigerst zuerst die Wiederholungen. Schaffst du in allen Sätzen die obere Grenze deines Bereichs mit mindestens RIR 1, schlägt die App die nächste Gewichtsstufe vor und beginnt wieder an der unteren Grenze. An angepassten Tagen wird nicht gesteigert.',
+      suggest: doubleProgression
+    },
     same: {
       label: 'Gleiches Gewicht wie letztes Mal',
       description: 'Schlägt pro Satz das Gewicht und die Wiederholungen der letzten Einheit vor. Die Wiederholungen werden dabei in deinen Zielbereich gelegt. Ohne Historie gibst du das Startgewicht selbst ein, Ziel ist die untere Grenze.',
@@ -64,24 +106,27 @@ const Progression = (() => {
             reps: clamp(ref.reps, ctx.repMin, ctx.repMax)
           });
         }
-        return out;
+        return { sets: out, info: null };
       }
     }
   };
 
   function suggest(state, opts) {
-    const strategy = STRATEGIES[state.settings.strategy] || STRATEGIES.same;
+    const strategy = STRATEGIES[state.settings.strategy] || STRATEGIES.double;
     const last = 'last' in opts ? opts.last
       : (lastPerformance(state, opts.exerciseId, opts.excludeSessionId, opts.beforeDate, true)
         || lastPerformance(state, opts.exerciseId, opts.excludeSessionId, opts.beforeDate));
-    const sets = strategy.suggest({
+    const res = strategy.suggest({
       last,
       setCount: opts.setCount,
       repMin: opts.repMin,
       repMax: opts.repMax,
-      weights: opts.weights
+      weights: opts.weights,
+      allowRaise: opts.allowRaise,
+      weightDir: opts.weightDir,
+      bodyweight: opts.bodyweight
     });
-    return { last, sets };
+    return { last, sets: res.sets, info: res.info };
   }
 
   function e1rm(weight, reps, rir) {
@@ -89,5 +134,5 @@ const Progression = (() => {
     return weight * (1 + (reps + (rir || 0)) / 30);
   }
 
-  return { STRATEGIES, suggest, lastPerformance, snap, nextWeight, e1rm };
+  return { STRATEGIES, TARGET_RIR, suggest, lastPerformance, snap, nextWeight, e1rm };
 })();

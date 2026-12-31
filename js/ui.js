@@ -394,7 +394,7 @@ function viewPreview() {
     const item = makeItem(ex, it.sets, it.repMin, it.repMax, fake);
     const w = item.sets[0] && item.sets[0].weight;
     const inf = w != null ? `${satz(item.sets.length)} × ${fmtNum(w)} kg` : `${satz(item.sets.length)} × ${it.repMin}–${it.repMax} Wdh`;
-    html += `<button class="ex-card" data-act="exInfo" data-id="${ex.id}">${tileHtml(ex)}<div class="grow"><div class="mg">${esc(ex.muscle)}</div><div class="nm">${esc(ex.name)}</div><div class="inf">${inf}</div>${item.adj ? adjTag(item.adj) : ''}</div><span class="side">${IC.chevR}</span></button>`;
+    html += `<button class="ex-card" data-act="exInfo" data-id="${ex.id}">${tileHtml(ex)}<div class="grow"><div class="mg">${esc(ex.muscle)}</div><div class="nm">${esc(ex.name)}</div><div class="inf">${inf}</div>${item.adj ? adjTag(item.adj) : progTag(item, ex)}</div><span class="side">${IC.chevR}</span></button>`;
   }
   return {
     full: true,
@@ -432,7 +432,7 @@ function viewSession() {
       inf = w != null ? `${satz(it.sets.length)} × ${fmtNum(w)} kg` : `${satz(it.sets.length)} × ${it.repMin}–${it.repMax} Wdh`;
     }
     html += `<button class="ex-card${allDone ? ' done' : ''}" data-act="openSet" data-item="${it.id}">${tileHtml(ex)}
-      <div class="grow"><div class="mg">${esc(ex ? ex.muscle : '')}</div><div class="nm">${esc(ex ? ex.name : it.name)}</div><div class="inf">${inf}</div>${it.adj && it.adj.level !== 'comeback' ? adjTag(it.adj) : ''}</div>
+      <div class="grow"><div class="mg">${esc(ex ? ex.muscle : '')}</div><div class="nm">${esc(ex ? ex.name : it.name)}</div><div class="inf">${inf}</div>${it.adj ? (it.adj.level !== 'comeback' ? adjTag(it.adj) : '') : progTag(it, ex)}</div>
       <span class="side">${allDone ? IC.checkCircle : ringHtml(done.length, it.sets.length)}</span></button>`;
   }
   return {
@@ -460,7 +460,7 @@ function renderSetSheet(ctx) {
   const first = it.sets.find(x => x.sw != null);
   let body = `<div class="set-head">${tileHtml(ex)}<div><div class="mg">${esc(ex ? ex.muscle : '')}</div><div class="nm">${esc(ex ? ex.name : it.name)}</div></div></div>
     <div class="pills"><span class="pill">${IC.bars}${satz(it.sets.length)}</span><span class="pill">${IC.repeat}${it.repMin}–${it.repMax} Wdh</span>
-      ${first ? `<span class="pill hl">${IC.info}${fmtNum(first.sw)} kg × ${first.sr}</span>` : ''}</div>
+      ${first ? `<span class="pill hl">${IC.info}${fmtNum(first.sw)} kg × ${first.sr}${first.srir != null ? ` · RIR ${first.srir}` : ''}</span>` : ''}</div>
     <div class="set-table"><div class="th"><div>SATZ</div><div>WDH</div><div>KG</div><div>RIR</div></div>`;
   it.sets.forEach((x, i) => {
     const cls = ['tr', x.done ? 'done' : '', i === ctx.active ? 'active' : ''].join(' ');
@@ -477,15 +477,16 @@ function renderSetSheet(ctx) {
       <div class="stp"><div class="l">RIR</div><div class="c"><button data-act="stp" data-f="rir" data-d="-1" aria-label="Weniger">${IC.minus}</button><input inputmode="numeric" data-in="stRir" data-ch="stDone" value="${a.rir ?? ''}" placeholder="–"><button data-act="stp" data-f="rir" data-d="1" aria-label="Mehr">${IC.plus}</button></div></div></div>`;
   }
   if (it.adj) body += adjBox(it, s);
+  else if (it.prog) body += progBox(it, ex);
   const last = Progression.lastPerformance(S, it.exerciseId, s.id, s.date);
   body += `<div class="set-info">${last
     ? `Letztes Mal (${fmtShort(last.date)}): ${last.sets.map(x => `<b>${fmtNum(x.weight)}</b>×${x.reps}${x.rir != null ? ` @${x.rir}` : ''}`).join(' · ')}`
     : 'Noch keine Historie. Trage dein Startgewicht ein, ab dem nächsten Mal bekommst du Vorschläge.'}</div>`;
   body += `<div style="display:flex;justify-content:space-between;margin-top:6px"><button class="link" data-act="addSet">+ Satz</button>
     ${a && a.done ? '<button class="link" data-act="unsetSet">Als offen markieren</button>' : ''}<button class="link" data-act="removeSet" ${it.sets.length ? '' : 'disabled'}>− Satz</button></div>`;
-  body += `<div class="set-actions"><button class="gear" data-act="itemMenu" aria-label="Optionen">${IC.gear}</button>
+  const foot = `<div class="set-actions"><button class="gear" data-act="itemMenu" aria-label="Optionen">${IC.gear}</button>
     ${a ? `<button class="btn white spread" data-act="saveSet">${a.done ? 'Satz aktualisieren' : 'Satz speichern'} ${IC.play}</button>` : `<button class="btn white" data-act="addSet">Satz hinzufügen</button>`}</div>`;
-  return { bare: true, body };
+  return { bare: true, body, foot };
 }
 function openItemMenu(itemId) {
   openSheet({
@@ -836,7 +837,7 @@ function openSettings() {
     full: true,
     render() {
       const hidden = S.exercises.filter(e => e.hidden).length;
-      const strat = Progression.STRATEGIES[S.settings.strategy] || Progression.STRATEGIES.same;
+      const strat = Progression.STRATEGIES[S.settings.strategy] || Progression.STRATEGIES.double;
       let body = `<div class="sec">Training</div><div class="list">
         <button class="row" data-act="weekPlan"><span class="grow"><div class="t">Wochenplan</div></span>${IC.chevR}</button>
         <button class="row" data-act="templates"><span class="grow"><div class="t">Vorlagen</div><div class="s">${S.templates.map(t => esc(t.name)).join(', ')}</div></span>${IC.chevR}</button>
@@ -1123,7 +1124,7 @@ const A = {
     if (!set) return;
     const d = Number(el.dataset.d);
     if (el.dataset.f === 'reps') set.reps = Math.max(0, (set.reps ?? (d > 0 ? it.repMin - 1 : it.repMin + 1)) + d);
-    if (el.dataset.f === 'rir') set.rir = set.rir == null ? (d > 0 ? 0 : 0) : Math.max(0, Math.min(10, set.rir + d));
+    if (el.dataset.f === 'rir') set.rir = set.rir == null ? Progression.TARGET_RIR : Math.max(0, Math.min(10, set.rir + d));
     if (el.dataset.f === 'weight') set.weight = Progression.nextWeight(set.weight, weightsFor(exById(it.exerciseId)), d);
     set.sugg = false;
     save(); renderSheets();
@@ -1160,8 +1161,8 @@ const A = {
     const it = getSession(UI.sessionId).items.find(x => x.id === c.itemId);
     const prev = it.sets[it.sets.length - 1];
     it.sets.push(prev
-      ? { weight: prev.weight, reps: prev.reps, rir: null, done: false, sugg: true, sw: prev.sw, sr: prev.sr }
-      : { weight: null, reps: it.repMin, rir: null, done: false, sugg: true, sw: null, sr: it.repMin });
+      ? { weight: prev.weight, reps: prev.reps, rir: prev.srir ?? Progression.TARGET_RIR, done: false, sugg: true, sw: prev.sw, sr: prev.sr, srir: prev.srir ?? Progression.TARGET_RIR }
+      : { weight: null, reps: it.repMin, rir: Progression.TARGET_RIR, done: false, sugg: true, sw: null, sr: it.repMin, srir: Progression.TARGET_RIR });
     c.active = it.sets.length - 1;
     save(); renderSheets();
   },
@@ -1318,15 +1319,35 @@ function checkinLabel(s) {
 function adjTag(adj) {
   if (adj.level === 'comeback') return `<div class="adj-tag cb">${esc(adj.reasons.join(' · '))}</div>`;
   const cls = adj.level === 'pain' ? 'pain' : adj.level === 'sec' ? 'sec' : '';
-  return `<div class="adj-tag ${cls}">−${Math.round((1 - adj.pct) * 100)} % · ${esc(adj.reasons.join(' · '))}</div>`;
+  return `<div class="adj-tag ${cls}">${adj.pct < 0.999 ? `−${Math.round((1 - adj.pct) * 100)} % · ` : ''}${esc(adj.reasons.join(' · '))}</div>`;
+}
+/* Hinweise zur Double Progression */
+function progDiff(p, ex) {
+  const sign = p.diff > 0 ? '+' : '−', v = fmtNum(Math.abs(p.diff));
+  if (ex && ex.equipment === 'Band') return `${sign}${v} Stufe${Math.abs(p.diff) === 1 ? '' : 'n'}`;
+  return `${sign}${v} kg${ex && isAssisted(ex) ? ' Unterstützung' : ''}`;
+}
+function progTag(it, ex) {
+  return it.prog && it.prog.type === 'up' ? `<div class="adj-tag up">Steigerung ${progDiff(it.prog, ex)}</div>` : '';
+}
+function progBox(it, ex) {
+  const p = it.prog, d = fmtShort(p.date);
+  const T = {
+    up: [`Steigerung ${progDiff(p, ex)}`, `Am ${d} hast du in allen Sätzen ${it.repMax} Wdh geschafft. Heute wieder ab ${it.repMin} Wdh.`],
+    reps: ['Wiederholungen steigern', `Schaffst du in allen Sätzen ${it.repMax} Wdh mit RIR 1, geht es beim nächsten Mal mit dem Gewicht hoch.`],
+    rir: ['Gewicht halten', `Am ${d} hast du ${it.repMax} Wdh geschafft, aber ohne Reserve. Mit RIR 1 in allen Sätzen steigerst du beim nächsten Mal.`],
+    max: ['Obere Grenze erreicht', ex && ex.equipment === 'Körpergewicht' ? 'Nimm Zusatzgewicht oder erhöhe den Wdh-Bereich in der Vorlage.' : 'Es gibt keine höhere Gewichtsstufe. Erhöhe den Wdh-Bereich in der Vorlage oder ergänze Stufen in den Einstellungen.']
+  }[p.type];
+  return T ? `<div class="adj-box prog ${p.type}"><div class="h">${T[0]}</div><div class="muted">${T[1]}</div></div>` : '';
 }
 function adjBox(it, s) {
   const a = it.adj;
   const lines = [];
   if (a.pct < 0.999) lines.push(`Gewicht −${Math.round((1 - a.pct) * 100)} %${a.full != null ? ` (normal ${fmtNum(a.full)} kg)` : ''}`);
   if (it.sets.length < (a.fullSets || it.sets.length)) lines.push(`${a.fullSets - it.sets.length} ${a.fullSets - it.sets.length === 1 ? 'Satz' : 'Sätze'} weniger`);
-  if (a.level === 'pain' || a.level === 'comeback') lines.push('Ziel: obere Wdh-Grenze, RIR 3–4');
+  if (a.level === 'pain' || a.level === 'comeback') lines.push('Ziel: obere Wdh-Grenze');
   else if (a.level === 'fit') lines.push('Ziel: untere Wdh-Grenze');
+  if (a.rir != null) lines.push(`RIR ${a.rir}`);
   const hint = a.level === 'pain'
     ? 'Langsam und kontrolliert ausführen. Wenn es schmerzt: abbrechen oder die Übung ersetzen.'
     : a.level === 'sec' ? 'Diese Übung belastet die schmerzende Muskelgruppe mit. Achte auf saubere Technik.'

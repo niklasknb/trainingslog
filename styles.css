@@ -385,3 +385,13 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
 .ci-opt.row-opt { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
 .ci-opt.row-opt span { font-size: 13px; }
 .adj-tag.cb { color: #2dd4bf; background: rgba(20,184,166,.14); }
+
+/* Double Progression */
+.adj-tag.up { color: var(--green); background: rgba(52,199,89,.14); }
+.adj-box.prog { background: var(--card-2); border-color: var(--line); }
+.adj-box.prog.up { background: rgba(52,199,89,.08); border-color: rgba(52,199,89,.35); }
+.sheet-foot .set-actions { margin-top: 0; }
+.steppers { grid-template-columns: 1fr 1.35fr 1fr; }
+.stp { min-width: 0; }
+.stp button { flex: none; }
+.stp input { flex: 1; width: 0; }
