@@ -1,0 +1,2 @@
+# GitHub-Benutzernamen, deren Feedback ohne Freigabe bearbeitet wird (eine Zeile pro Name)
+niklasknb

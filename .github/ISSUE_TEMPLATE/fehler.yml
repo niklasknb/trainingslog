@@ -1,0 +1,25 @@
+name: Fehler melden
+description: Etwas in der App funktioniert nicht richtig
+title: "Fehler: "
+labels: ["fehler"]
+body:
+  - type: markdown
+    attributes:
+      value: Danke fürs Melden! Je genauer die Beschreibung, desto schneller lässt sich der Fehler beheben.
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Was hast du gesehen, und was hättest du stattdessen erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Wie kam es dazu?
+      description: Was hast du kurz davor gemacht? Zum Beispiel „Training gestartet, Satz gespeichert, dann …“
+  - type: textarea
+    id: geraet
+    attributes:
+      label: Gerät und App-Version
+      description: Wird von der App automatisch ausgefüllt.

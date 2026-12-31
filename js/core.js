@@ -1,7 +1,9 @@
 'use strict';
 /* Trainingslog – App-Logik (Vanilla JS, keine Abhängigkeiten) */
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
+const REPO = 'niklasknb/trainingslog';
+const APP_URL = 'https://niklasknb.github.io/trainingslog/';
 const WD_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const WD_LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];

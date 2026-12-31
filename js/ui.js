@@ -273,6 +273,11 @@ function viewHome() {
       <div class="val"><input inputmode="decimal" data-ch="bwToday" value="${shown != null ? inNum(shown) + ' kg' : ''}" placeholder="– kg" class="${todayBw != null ? '' : 'unset'}" aria-label="Körpergewicht heute"><div class="u">${sub}</div></div>
       <button class="round-btn" data-act="bwStep" data-d="1" aria-label="Mehr">${IC.plus}</button></div>`;
 
+  if (UI.installPrompt && !isStandalone()) {
+    html = `<div class="hint"><b>Als App installieren</b><div class="small" style="margin:6px 0 12px;color:#e5e5ea">Dann startet Trainingslog wie eine normale App vom Startbildschirm und funktioniert offline.</div>
+      <button class="btn sm accent" data-act="installApp">Jetzt installieren</button></div>` + html;
+  }
+  html += `<button class="card cb-slim tap" data-act="feedback" style="margin-top:20px"><span class="grow"><div class="t">Fehler gefunden oder eine Idee?</div><div class="s">Feedback geben</div></span>${IC.chevR}</button>`;
   return {
     top: topbar('Dashboard', { right: `${streakHtml()}<button class="icon-btn" data-act="settings" aria-label="Einstellungen">${IC.gear}</button>` }),
     html
@@ -853,7 +858,14 @@ function openSettings() {
         <div class="sec">Speicher</div><div class="card small">${UI.persisted === true ? 'Dauerhafter Speicher ist aktiv.' : 'Dauerhafter Speicher ist nicht bestätigt. Als App auf dem Home-Bildschirm ist das Risiko gering, ein regelmäßiges Backup ist trotzdem sinnvoll.'}
           ${UI.persisted === true ? '' : '<div style="margin-top:10px"><button class="btn sm" data-act="persist">Dauerhaften Speicher anfordern</button></div>'}</div>`;
       if (hidden) body += `<button class="btn block" data-act="unhideAll" style="margin-top:12px">${hidden} ausgeblendete Übung${hidden > 1 ? 'en' : ''} wiederherstellen</button>`;
-      body += `<div class="sec">App</div><div class="card small"><b>Trainingslog ${VERSION}</b><br><span class="muted">Installation: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</span></div>
+      body += `<div class="sec">Feedback</div><div class="list">
+          <button class="row" data-act="feedback" data-kind="fehler"><span class="grow"><div class="t">Fehler melden</div><div class="s">Etwas funktioniert nicht richtig</div></span>${IC.chevR}</button>
+          <button class="row" data-act="feedback" data-kind="wunsch"><span class="grow"><div class="t">Wunsch oder Idee</div><div class="s">Neue Funktion oder Verbesserung vorschlagen</div></span>${IC.chevR}</button>
+          <button class="row" data-act="feedbackList"><span class="grow"><div class="t">Bisheriges Feedback ansehen</div><div class="s">Status deiner Meldungen auf GitHub</div></span>${IC.chevR}</button></div>
+        <div class="sec">App</div><div class="list">
+          <button class="row" data-act="shareApp"><span class="grow"><div class="t">App teilen</div><div class="s">Link an Freunde oder Familie schicken</div></span>${IC.chevR}</button>
+          ${UI.installPrompt && !isStandalone() ? `<button class="row" data-act="installApp"><span class="grow"><div class="t">App installieren</div></span>${IC.chevR}</button>` : ''}</div>
+        <div class="card small"><b>Trainingslog ${VERSION}</b><br><span class="muted">${isStandalone() ? 'Als App installiert.' : installHelp()}</span></div>
         <button class="btn danger block" data-act="resetAll" style="margin-top:12px">Alle Daten löschen</button>`;
       return { title: 'Einstellungen', left: '<button class="sh-btn" data-act="closeSheet">Fertig</button>', body };
     }
@@ -1493,6 +1505,91 @@ Object.assign(C, {
   ciSetting(el) { S.settings.checkin = el.value === '1'; save(); },
   cbDate(el) { if (el.value) topSheet().ctx.startDate = el.value; }
 });
+
+/* ---------- Feedback, Teilen, Installation ---------- */
+function isStandalone() { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function isAndroid() { return /android/i.test(navigator.userAgent); }
+function installHelp() {
+  return isAndroid()
+    ? 'Installation: In Chrome oben rechts auf ⋮ tippen, dann „App installieren“ oder „Zum Startbildschirm hinzufügen“.'
+    : 'Installation: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.';
+}
+function deviceInfo() {
+  const ua = navigator.userAgent;
+  let os = /android ([\d.]+)/i.exec(ua) ? `Android ${/android ([\d.]+)/i.exec(ua)[1]}` : /iphone os ([\d_]+)/i.exec(ua) ? `iOS ${/iphone os ([\d_]+)/i.exec(ua)[1].replace(/_/g, '.')}` : navigator.platform || 'unbekannt';
+  const browser = /edg\//i.test(ua) ? 'Edge' : /samsungbrowser/i.test(ua) ? 'Samsung Internet' : /chrome|crios/i.test(ua) ? 'Chrome' : /firefox|fxios/i.test(ua) ? 'Firefox' : /safari/i.test(ua) ? 'Safari' : 'Browser';
+  return `App-Version ${VERSION} · ${os} · ${browser} · ${isStandalone() ? 'installiert' : 'im Browser'} · Bildschirm ${screen.width}×${screen.height} · ${todayISO()}`;
+}
+const FEEDBACK_KINDS = {
+  fehler: { title: 'Fehler melden', main: 'Was ist passiert?', mainPh: 'Was hast du gesehen, und was hättest du erwartet?', second: 'Wie kam es dazu?', secondPh: 'Was hast du kurz davor gemacht? (optional)', field: 'was', field2: 'schritte' },
+  wunsch: { title: 'Wunsch oder Idee', main: 'Was wünschst du dir?', mainPh: 'Beschreibe die Funktion oder Änderung in eigenen Worten.', second: 'Wofür brauchst du das?', secondPh: 'Optional, hilft bei der besten Lösung', field: 'wunsch', field2: 'warum' }
+};
+function openFeedback(kind) {
+  openSheet({
+    full: true,
+    ctx: { kind: kind || 'wunsch', title: '', main: '', second: '' },
+    render(ctx) {
+      const k = FEEDBACK_KINDS[ctx.kind];
+      const body = `<div class="seg" style="margin-bottom:16px"><button class="${ctx.kind === 'fehler' ? 'on' : ''}" data-act="fbKind" data-k="fehler">Fehler</button><button class="${ctx.kind === 'wunsch' ? 'on' : ''}" data-act="fbKind" data-k="wunsch">Wunsch oder Idee</button></div>
+        <label class="field"><span>Kurzer Titel</span><input data-in="fbTitle" value="${esc(ctx.title)}" maxlength="80" placeholder="${ctx.kind === 'fehler' ? 'z. B. Satz lässt sich nicht speichern' : 'z. B. Pausen-Timer nach jedem Satz'}"></label>
+        <label class="field"><span>${k.main}</span><textarea data-in="fbMain" rows="5" placeholder="${k.mainPh}">${esc(ctx.main)}</textarea></label>
+        <label class="field"><span>${k.second}</span><textarea data-in="fbSecond" rows="3" placeholder="${k.secondPh}">${esc(ctx.second)}</textarea></label>
+        <div class="card small muted">So geht es weiter: Mit „Weiter zu GitHub“ öffnet sich das ausgefüllte Formular. Beim ersten Mal meldest du dich bei GitHub an oder legst ein kostenloses Konto an, dann tippst du auf „Create“ bzw. „Submit new issue“. Gerät und App-Version werden automatisch mitgeschickt. Neue Meldungen werden einmal pro Woche bearbeitet, über Antworten informiert dich GitHub per E-Mail.</div>`;
+      return {
+        title: 'Feedback',
+        body,
+        foot: `<button class="btn white block spread" data-act="fbSend">Weiter zu GitHub ${IC.play}</button>`
+      };
+    }
+  });
+}
+function feedbackUrl(ctx) {
+  const k = FEEDBACK_KINDS[ctx.kind];
+  const prefix = ctx.kind === 'fehler' ? 'Fehler: ' : 'Wunsch: ';
+  const params = new URLSearchParams({ template: `${ctx.kind}.yml`, title: prefix + (ctx.title.trim() || ctx.main.trim().slice(0, 60)), geraet: deviceInfo() });
+  params.set(k.field, ctx.main.trim());
+  if (ctx.second.trim()) params.set(k.field2, ctx.second.trim());
+  return `https://github.com/${REPO}/issues/new?${params.toString()}`;
+}
+
+Object.assign(A, {
+  feedback(el) { closeAllSheets(); openFeedback(el.dataset.kind); },
+  fbKind(el) { topSheet().ctx.kind = el.dataset.k; renderSheets(); },
+  fbSend() {
+    const c = topSheet().ctx;
+    if (!c.main.trim()) { toast('Bitte beschreibe kurz, worum es geht'); return; }
+    window.open(feedbackUrl(c), '_blank', 'noopener');
+    closeSheet();
+    toast('Formular geöffnet. Zum Abschicken dort auf „Create“ tippen.');
+  },
+  feedbackList() { window.open(`https://github.com/${REPO}/issues?q=is%3Aissue`, '_blank', 'noopener'); },
+  async shareApp() {
+    const data = { title: 'Trainingslog', text: 'Meine Trainings-App: Training planen, Sätze loggen, Fortschritt sehen. Öffne den Link und installiere sie auf dem Startbildschirm.', url: APP_URL };
+    try {
+      if (navigator.share) { await navigator.share(data); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(APP_URL); toast('Link kopiert'); } catch (e) { toast(APP_URL); }
+  },
+  async installApp() {
+    const p = UI.installPrompt;
+    if (!p) { toast(installHelp()); return; }
+    p.prompt();
+    try { await p.userChoice; } catch (e) { /* ignorieren */ }
+    UI.installPrompt = null;
+    closeAllSheets(); render();
+  }
+});
+Object.assign(I, {
+  fbTitle(el) { topSheet().ctx.title = el.value; },
+  fbMain(el) { topSheet().ctx.main = el.value; },
+  fbSecond(el) { topSheet().ctx.second = el.value; }
+});
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  UI.installPrompt = e;
+  if (S && !UI.sessionId && UI.tab === 'home') render();
+});
+window.addEventListener('appinstalled', () => { UI.installPrompt = null; toast('Trainingslog wurde installiert'); });
 
 async function exportData() {
   const json = JSON.stringify(S, null, 1);

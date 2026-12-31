@@ -1,0 +1,22 @@
+name: Wunsch oder Idee
+description: Neue Funktion oder Verbesserung vorschlagen
+title: "Wunsch: "
+labels: ["wunsch"]
+body:
+  - type: textarea
+    id: wunsch
+    attributes:
+      label: Was wünschst du dir?
+      description: Beschreibe die Funktion oder Änderung in eigenen Worten.
+    validations:
+      required: true
+  - type: textarea
+    id: warum
+    attributes:
+      label: Wofür brauchst du das?
+      description: Optional. Hilft dabei, die beste Lösung zu finden.
+  - type: textarea
+    id: geraet
+    attributes:
+      label: Gerät und App-Version
+      description: Wird von der App automatisch ausgefüllt.
