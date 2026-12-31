@@ -1,8 +1,9 @@
 'use strict';
 /* Trainingslog – App-Logik (Vanilla JS, keine Abhängigkeiten) */
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const REPO = 'niklasknb/trainingslog';
+const HELP_URL = 'https://claude.ai/artifact/9UUPkXxsvR5rxAbWH1tq7w';
 const APP_URL = 'https://niklasknb.github.io/trainingslog/';
 const WD_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const WD_LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];

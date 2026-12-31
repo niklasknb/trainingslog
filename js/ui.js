@@ -413,7 +413,8 @@ function viewHome() {
     html = `<div class="hint"><b>Als App installieren</b><div class="small" style="margin:6px 0 12px;color:#e5e5ea">Dann startet Trainingslog wie eine normale App vom Startbildschirm und funktioniert offline.</div>
       <button class="btn sm accent" data-act="installApp">Jetzt installieren</button></div>` + html;
   }
-  html += `<button class="card cb-slim tap" data-act="feedback" style="margin-top:20px"><span class="grow"><div class="t">Fehler gefunden oder eine Idee?</div><div class="s">Feedback geben</div></span>${IC.chevR}</button>`;
+  html += `<button class="card cb-slim tap" data-act="helpChat" style="margin-top:20px"><span class="grow"><div class="t">Frage zur App?</div><div class="s">Frage stellen im Hilfe-Chat</div></span>${IC.chevR}</button>
+    <button class="card cb-slim tap" data-act="feedback"><span class="grow"><div class="t">Fehler gefunden oder eine Idee?</div><div class="s">Feedback geben</div></span>${IC.chevR}</button>`;
   return {
     top: topbar('Dashboard', { right: `${streakHtml()}<button class="icon-btn" data-act="settings" aria-label="Einstellungen">${IC.gear}</button>` }),
     html
@@ -1022,7 +1023,9 @@ function openSettings() {
         <div class="sec">Speicher</div><div class="card small">${UI.persisted === true ? 'Dauerhafter Speicher ist aktiv.' : 'Dauerhafter Speicher ist nicht bestätigt. Als App auf dem Home-Bildschirm ist das Risiko gering, ein regelmäßiges Backup ist trotzdem sinnvoll.'}
           ${UI.persisted === true ? '' : '<div style="margin-top:10px"><button class="btn sm" data-act="persist">Dauerhaften Speicher anfordern</button></div>'}</div>`;
       if (hidden) body += `<button class="btn block" data-act="unhideAll" style="margin-top:12px">${hidden} ausgeblendete Übung${hidden > 1 ? 'en' : ''} wiederherstellen</button>`;
-      body += `<div class="sec">Feedback</div><div class="list">
+      body += `<div class="sec">Hilfe</div><div class="list">
+          <button class="row" data-act="helpChat"><span class="grow"><div class="t">Frage stellen</div><div class="s">Hilfe-Chat öffnen (Claude-Konto nötig)</div></span>${IC.chevR}</button></div>
+        <div class="sec">Feedback</div><div class="list">
           <button class="row" data-act="feedback" data-kind="fehler"><span class="grow"><div class="t">Fehler melden</div><div class="s">Etwas funktioniert nicht richtig</div></span>${IC.chevR}</button>
           <button class="row" data-act="feedback" data-kind="wunsch"><span class="grow"><div class="t">Wunsch oder Idee</div><div class="s">Neue Funktion oder Verbesserung vorschlagen</div></span>${IC.chevR}</button>
           <button class="row" data-act="feedbackList"><span class="grow"><div class="t">Bisheriges Feedback ansehen</div><div class="s">Status deiner Meldungen auf GitHub</div></span>${IC.chevR}</button></div>
@@ -1776,6 +1779,8 @@ Object.assign(A, {
     closeSheet();
     toast('Formular geöffnet. Zum Abschicken dort auf „Create“ tippen.');
   },
+  // Die Version geht mit, damit der Chat einen veralteten Stand erkennt
+  helpChat() { window.open(`${HELP_URL}#v${VERSION.replace(/\./g, '-')}`, '_blank', 'noopener'); },
   feedbackList() { window.open(`https://github.com/${REPO}/issues?q=is%3Aissue`, '_blank', 'noopener'); },
   async shareApp() {
     const data = { title: 'Trainingslog', text: 'Meine Trainings-App: Training planen, Sätze loggen, Fortschritt sehen. Öffne den Link und installiere sie auf dem Startbildschirm.', url: APP_URL };
