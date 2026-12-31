@@ -1,7 +1,7 @@
 'use strict';
 /* Trainingslog – App-Logik (Vanilla JS, keine Abhängigkeiten) */
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const REPO = 'niklasknb/trainingslog';
 const APP_URL = 'https://niklasknb.github.io/trainingslog/';
 const WD_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -47,12 +47,15 @@ function parseIntOrNull(v) { const n = parseNum(v); return n == null ? null : Ma
 function exCount(n) { return `${n} Übung${n === 1 ? '' : 'en'}`; }
 function norm(s) { return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
 
-function toast(msg) {
+/* Kurze Meldung unten; mit undo erscheint „Rückgängig“ */
+function toast(msg, undo) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>Rückgängig</button>' : ''}`;
+  if (undo) t.querySelector('button').onclick = () => { t.classList.remove('show'); undo(); };
+  t.classList.toggle('action', !!undo);
   t.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  toast._t = setTimeout(() => t.classList.remove('show'), undo ? 6000 : Math.max(2200, msg.length * 45));
 }
 
 /* ---------- Zustand ---------- */
@@ -69,7 +72,7 @@ function defaultState() {
     overrides: {},
     extras: [],
     sessions: [],
-    settings: { strategy: 'double', progV: 2, bwStep: 0.1, checkin: true },
+    settings: { strategy: 'double', progV: 2, bwStep: 0.1, checkin: true, wake: true },
     comeback: null,
     bodyweights: {},
     lastExport: null
