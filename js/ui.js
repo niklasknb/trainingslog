@@ -145,7 +145,9 @@ function render(opts = {}) {
     view.innerHTML = r.html;
     view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter');
   }
-  morph($('#bar'), r.bar ? `<div class="bottom-bar">${r.bar}</div>` : '');
+  const rest = UI.sessionId ? restHtml(getSession(UI.sessionId)) : '';
+  document.body.classList.toggle('resting', !!rest);
+  morph($('#bar'), r.bar ? `<div class="bottom-bar">${UI.sessionId ? `<div class="rest-slot">${rest}</div>` : ''}${r.bar}</div>` : '');
   renderNav();
   if (opts.top || !same) window.scrollTo(0, opts.top ? 0 : y);
   syncHistory();
@@ -298,7 +300,76 @@ async function updateWake() {
     wakeBusy = false;
   } else if (!want && wakeLock) { const w = wakeLock; wakeLock = null; w.release().catch(() => {}); }
 }
-document.addEventListener('visibilitychange', () => { if (S) updateWake(); });
+document.addEventListener('visibilitychange', () => { if (S) { updateWake(); tickRest(); } });
+
+/* ---------- Pausentimer ----------
+   Gespeichert wird nur der Endzeitpunkt. So stimmt die Zeit auch nach Sperren oder Neuladen. */
+const REST_TIMES = [0, 60, 90, 120, 150, 180, 240, 300];
+const REST_SHOW = 60000; // so lange bleibt „Pause vorbei“ stehen
+function fmtRest(sec) { return `${Math.floor(sec / 60)}:${pad(sec % 60)}`; }
+function restLeft() { return Math.max(0, Math.ceil((S.rest.end - Date.now()) / 1000)); }
+function startRest(s) {
+  if (!S.settings.rest || s.finishedAt || s.date !== todayISO()) return;
+  S.rest = { sessionId: s.id, end: Date.now() + S.settings.rest * 1000, total: S.settings.rest, rang: false };
+  save();
+}
+function clearRest() { if (S.rest) { S.rest = null; save(); } }
+function restHtml(s) {
+  const r = S.rest;
+  if (!r || !s || s.finishedAt || r.sessionId !== s.id) return '';
+  const left = restLeft();
+  return `<div class="rest${left ? '' : ' over'}" role="timer" aria-label="Pause"><i style="transform:scaleX(${Math.min(1, left / r.total).toFixed(3)})"></i>
+    ${left ? '<button data-act="restAdd" data-d="-15" aria-label="Pause 15 Sekunden kürzer">−15</button>' : ''}<div class="tm"><span>${left ? 'Pause' : 'Pause vorbei'}</span><b>${left ? fmtRest(left) : ''}</b></div>
+    <button data-act="restAdd" data-d="15" aria-label="Pause 15 Sekunden länger">+15</button><button data-act="restStop">${left ? 'Stopp' : 'OK'}</button></div>`;
+}
+/* Ton: iPhone und Android erlauben ihn nur, wenn er vorher durch einen Tipp freigeschaltet wurde */
+let audio = null;
+function unlockAudio() {
+  if (!S.settings.restSignal) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audio || audio.state === 'closed') audio = new AC();
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch (e) { audio = null; }
+}
+function restSignal() {
+  if (!S.settings.restSignal) return;
+  try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); } catch (e) { /* nicht unterstützt */ }
+  if (!audio) return;
+  const play = () => {
+    for (const [at, hz] of [[0, 740], [0.22, 740], [0.44, 988]]) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + 0.03 + at;
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + 0.2);
+    }
+  };
+  if (audio.state === 'running') play();
+  else audio.resume().then(play).catch(() => {});
+}
+function paintRest() {
+  const html = restHtml(UI.sessionId && getSession(UI.sessionId));
+  for (const el of $$('.rest-slot')) morph(el, html);
+  document.body.classList.toggle('resting', !!html);
+}
+function tickRest() {
+  const r = S && S.rest;
+  if (!r) return;
+  const late = Date.now() - r.end;
+  if (late >= 0 && !r.rang) {
+    r.rang = true; save();
+    // War das Handy gesperrt, kommt kein verspäteter Ton
+    if (late < 3000) restSignal();
+  }
+  if (late > REST_SHOW) clearRest();
+  paintRest();
+}
+setInterval(tickRest, 250);
+document.addEventListener('click', () => { if (S && S.rest && audio && audio.state !== 'running') unlockAudio(); });
 
 /* ---------- Diagramm (wie Statistik-Karten) ---------- */
 function lineChart(points, color, opts = {}) {
@@ -314,7 +385,9 @@ function lineChart(points, color, opts = {}) {
   if (!many) points.forEach((_, i) => lblIdx.add(i));
   else {
     lblIdx.add(0); lblIdx.add(points.length - 1);
-    lblIdx.add(vs.indexOf(Math.max(...vs))); lblIdx.add(vs.indexOf(Math.min(...vs)));
+    // Höchst- und Tiefstwert nur beschriften, wenn sie nicht direkt neben den Rändern liegen
+    const gap = Math.ceil(points.length / 6);
+    for (const i of [vs.indexOf(Math.max(...vs)), vs.indexOf(Math.min(...vs))]) if (i >= gap && i < points.length - gap) lblIdx.add(i);
   }
   const xIdx = new Set();
   if (!many) points.forEach((_, i) => xIdx.add(i));
@@ -649,7 +722,7 @@ function renderSetSheet(ctx) {
       : s.finishedAt ? `<button class="btn white spread" data-act="sheetClose">Fertig ${IC.check}</button>`
       : `<button class="btn white spread" data-act="finishSession">Training beenden ${IC.check}</button>`;
   } else main = `<button class="btn white spread" data-act="saveSet">${a.done ? 'Fertig' : `Satz ${ctx.active + 1} speichern`} ${IC.check}</button>`;
-  return { title: `Übung ${idx + 1} von ${s.items.length}`, body, foot: `<div class="set-actions"><button class="gear" data-act="itemMenu" aria-label="Optionen">${IC.gear}</button>${main}</div>` };
+  return { title: `Übung ${idx + 1} von ${s.items.length}`, body, foot: `<div class="rest-slot">${restHtml(s)}</div><div class="set-actions"><button class="gear" data-act="itemMenu" aria-label="Optionen">${IC.gear}</button>${main}</div>` };
 }
 function openItemMenu(itemId) {
   openSheet({
@@ -1009,7 +1082,11 @@ function openSettings() {
           <div class="row"><span class="grow"><div class="t">Tagesform abfragen</div><div class="s">Vor jedem Training nach Fitness und Schmerzen fragen</div></span>
             <select data-ch="ciSetting" style="width:96px"><option value="1" ${S.settings.checkin ? 'selected' : ''}>An</option><option value="0" ${S.settings.checkin ? '' : 'selected'}>Aus</option></select></div>
           <div class="row"><span class="grow"><div class="t">Bildschirm anlassen</div><div class="s">Während ein Training geöffnet ist</div></span>
-            <select data-ch="wakeSetting" style="width:96px"><option value="1" ${S.settings.wake ? 'selected' : ''}>An</option><option value="0" ${S.settings.wake ? '' : 'selected'}>Aus</option></select></div></div>
+            <select data-ch="wakeSetting" style="width:96px"><option value="1" ${S.settings.wake ? 'selected' : ''}>An</option><option value="0" ${S.settings.wake ? '' : 'selected'}>Aus</option></select></div>
+          <div class="row"><span class="grow"><div class="t">Pausentimer</div><div class="s">Startet nach jedem gespeicherten Satz</div></span>
+            <select data-ch="restSetting" aria-label="Pausentimer" style="width:96px">${REST_TIMES.map(v => `<option value="${v}" ${S.settings.rest === v ? 'selected' : ''}>${v ? fmtRest(v) : 'Aus'}</option>`).join('')}</select></div>
+          ${S.settings.rest ? `<div class="row"><span class="grow"><div class="t">Signal am Pausenende</div><div class="s">${navigator.vibrate ? 'Ton und Vibration' : 'Ton'}, solange die App offen ist</div></span>
+            <select data-ch="restSigSetting" aria-label="Signal am Pausenende" style="width:96px"><option value="1" ${S.settings.restSignal ? 'selected' : ''}>An</option><option value="0" ${S.settings.restSignal ? '' : 'selected'}>Aus</option></select></div>` : ''}</div>
         <div class="sec">Gewichte in deinem Gym</div><div class="list">${EQUIPMENT.map(eq => `<button class="row" data-act="editWeights" data-eq="${esc(eq)}">
           <span class="grow"><div class="t">${esc(eq)}</div><div class="s">${esc(weightSummary(S.equipmentWeights[eq]))}</div></span>${IC.chevR}</button>`).join('')}</div>
         <div class="sec">Progression</div><div class="card"><select data-ch="strategy">${Object.entries(Progression.STRATEGIES).map(([k, s]) => `<option value="${k}" ${S.settings.strategy === k ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select>
@@ -1019,7 +1096,7 @@ function openSettings() {
         <div class="sec">Datensicherung</div><div class="card"><div class="stack">
           <button class="btn white block" data-act="exportData">Backup exportieren</button>
           <label class="btn block">Backup importieren<input type="file" accept="application/json,.json" data-ch="importFile" hidden></label></div>
-          <p class="small muted" style="margin:10px 0 0">Deine Daten liegen nur auf diesem iPhone. ${S.lastExport ? `Letztes Backup: ${fmtShort(S.lastExport.slice(0, 10))}.` : 'Noch kein Backup erstellt.'}</p></div>
+          <p class="small muted" style="margin:10px 0 0">Deine Daten liegen nur auf diesem Gerät. ${S.lastExport ? `Letztes Backup: ${fmtShort(S.lastExport.slice(0, 10))}` : 'Noch kein Backup erstellt.'}</p></div>
         <div class="sec">Speicher</div><div class="card small">${UI.persisted === true ? 'Dauerhafter Speicher ist aktiv.' : 'Dauerhafter Speicher ist nicht bestätigt. Als App auf dem Home-Bildschirm ist das Risiko gering, ein regelmäßiges Backup ist trotzdem sinnvoll.'}
           ${UI.persisted === true ? '' : '<div style="margin-top:10px"><button class="btn sm" data-act="persist">Dauerhaften Speicher anfordern</button></div>'}</div>`;
       if (hidden) body += `<button class="btn block" data-act="unhideAll" style="margin-top:12px">${hidden} ausgeblendete Übung${hidden > 1 ? 'en' : ''} wiederherstellen</button>`;
@@ -1320,6 +1397,7 @@ const A = {
       else { toast('Bitte Gewicht eintragen'); return; }
     }
     if (set.reps == null) { toast('Bitte Wiederholungen eintragen'); return; }
+    const fresh = !set.done;
     set.done = true; set.sugg = false;
     const next = it.sets[c.active + 1];
     if (next && !next.done && next.weight == null) next.weight = set.weight;
@@ -1328,6 +1406,8 @@ const A = {
     const anyOpen = it.sets.findIndex(x => !x.done);
     c.editing = false;
     if (anyOpen >= 0) c.active = nextOpen >= 0 ? nextOpen : anyOpen;
+    // Pause nur nach einem neuen Satz und nicht nach dem letzten des Trainings
+    if (fresh) { if (s.items.some(x => x.sets.some(y => !y.done))) { unlockAudio(); startRest(s); } else clearRest(); }
     renderSheets(); render();
   },
   unsetSet() {
@@ -1335,6 +1415,16 @@ const A = {
     const it = getSession(UI.sessionId).items.find(x => x.id === c.itemId);
     it.sets[c.active].done = false; save(); renderSheets(); render();
   },
+  restAdd(el) {
+    const r = S.rest;
+    if (!r) return;
+    const d = Number(el.dataset.d) * 1000, over = Date.now() >= r.end;
+    r.end = (over ? Date.now() : r.end) + d;
+    r.total = over ? d / 1000 : Math.max(r.total, restLeft());
+    r.rang = Date.now() >= r.end; // beim Kürzen auf null kein Ton
+    save(); paintRest();
+  },
+  restStop() { clearRest(); paintRest(); },
   addSet() {
     const c = topSheet().ctx;
     const it = getSession(UI.sessionId).items.find(x => x.id === c.itemId);
@@ -1389,6 +1479,7 @@ const A = {
     if (!doneSets(s)) { if (!confirm('Noch kein Satz gespeichert. Training trotzdem beenden?')) return; }
     else if (open && !confirm(`${satz(open)} noch nicht gespeichert. Offene Sätze zählen nicht in die Historie. Trotzdem beenden?`)) return;
     s.finishedAt = Date.now();
+    clearRest();
     saveNow();
     closeAllSheets();
     UI.sessionId = null;
@@ -1399,6 +1490,7 @@ const A = {
   deleteSession() {
     if (!confirm('Dieses Training inklusive aller Sätze löschen?')) return;
     S.sessions = S.sessions.filter(s => s.id !== UI.sessionId);
+    if (S.rest && S.rest.sessionId === UI.sessionId) clearRest();
     UI.sessionId = null; saveNow(); closeAllSheets(); render({ top: true }); toast('Training gelöscht');
   }
 };
@@ -1495,7 +1587,7 @@ function checkinLabel(s) {
 }
 function adjTag(adj) {
   if (adj.level === 'comeback') return `<div class="adj-tag cb">${esc(adj.reasons.join(' · '))}</div>`;
-  const cls = adj.level === 'pain' ? 'pain' : adj.level === 'sec' ? 'sec' : '';
+  const cls = adj.level === 'pain' ? 'pain' : adj.level === 'sec' ? 'part' : '';
   return `<div class="adj-tag ${cls}">${adj.pct < 0.999 ? `−${Math.round((1 - adj.pct) * 100)} % · ` : ''}${esc(adj.reasons.join(' · '))}</div>`;
 }
 /* Hinweise zur Double Progression */
@@ -1531,7 +1623,7 @@ function adjBox(it, s) {
     : a.level === 'comeback' ? 'Wiedereinstieg: Fokus auf Muskelgefühl und Technik, nicht auf Gewicht.'
     : 'Heute etwas leichter. Die nächste normale Einheit baut wieder auf deinem letzten vollen Training auf.';
   const canReset = !it.sets.some(x => x.done);
-  return `<div class="adj-box ${a.level}"><div class="h">${esc(a.reasons.join(' · '))}</div><div>${lines.map(esc).join(' · ')}</div><div class="muted">${hint}</div>
+  return `<div class="adj-box ${a.level === 'sec' ? 'part' : a.level}"><div class="h">${esc(a.reasons.join(' · '))}</div><div>${lines.map(esc).join(' · ')}</div><div class="muted">${hint}</div>
     <div class="adj-actions">${a.level === 'pain' || a.level === 'sec' ? '<button class="link" data-act="adjReplace">Übung ersetzen</button>' : ''}
     ${canReset ? '<button class="link" data-act="adjReset">Anpassung aufheben</button>' : ''}</div></div>`;
 }
@@ -1563,7 +1655,7 @@ function checkinPreview(ctx) {
     const bits = [];
     if (a.pct < 0.999) bits.push(`−${Math.round((1 - a.pct) * 100)} %`);
     if (a.setDelta) bits.push(`${a.setDelta} Satz`);
-    rows.push(`<div class="ci-row ${a.level}"><span>${esc(ex.name)}</span><b>${bits.join(', ') || 'angepasst'}</b></div>`);
+    rows.push(`<div class="ci-row ${a.level === 'sec' ? 'part' : a.level}"><span>${esc(ex.name)}</span><b>${bits.join(', ') || 'angepasst'}</b></div>`);
   }
   return rows;
 }
@@ -1709,6 +1801,8 @@ Object.assign(A, {
 });
 Object.assign(C, {
   wakeSetting(el) { S.settings.wake = el.value === '1'; save(); updateWake(); },
+  restSetting(el) { S.settings.rest = Number(el.value); if (!S.settings.rest) clearRest(); save(); renderSheets(); },
+  restSigSetting(el) { S.settings.restSignal = el.value === '1'; save(); if (S.settings.restSignal) { unlockAudio(); restSignal(); } },
   ciSetting(el) { S.settings.checkin = el.value === '1'; save(); },
   cbDate(el) { if (el.value) topSheet().ctx.startDate = el.value; }
 });

@@ -1,6 +1,6 @@
 /* Service Worker: App offline verfügbar machen.
    Bei jeder neuen Version CACHE hochzählen, damit iPhones die Aktualisierung laden. */
-const CACHE = 'trainingslog-v2.5.0';
+const CACHE = 'trainingslog-v2.6.0';
 const ASSETS = [
   './',
   './index.html',

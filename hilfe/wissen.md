@@ -1,7 +1,7 @@
 # Trainingslog: Wissen für den Hilfe-Chat
 
-Version: 2.5.0
-Stand: 31.12.2026
+Version: 2.6.0
+Stand: 02.01.2027
 
 ## Was ist Trainingslog?
 - App zum Planen und Mitschreiben von Krafttraining im Fitnessstudio. Sie zeigt für jeden Satz einen Vorschlag für Gewicht, Wiederholungen und RIR und macht Fortschritt sichtbar.
@@ -42,6 +42,14 @@ Stand: 31.12.2026
 - Ein beendetes Training ansehen oder ändern: Tag im Kalender wählen und Karte antippen. Über die drei Punkte: Datum ändern, „Training wieder öffnen“, „Training löschen“.
 - Vergangenes Training nachtragen: im Kalender den Tag wählen, Karte öffnen und starten, oder „Training hinzufügen“.
 - Der Bildschirm bleibt an, solange ein Training geöffnet ist, höchstens 3 Stunden. Abschaltbar in den Einstellungen unter „Bildschirm anlassen“. Unterstützt das Handy es nicht, passiert nichts.
+
+## Pausentimer
+- Nach jedem neu gespeicherten Satz startet die Pause von selbst und zählt herunter. Sie steht unten im Übungsfenster und in der Trainingsübersicht. Voreinstellung: 2 Minuten.
+- Währenddessen: „−15“ und „+15“ ändern die laufende Pause um 15 Sekunden, „Stopp“ beendet sie. Der nächste Satz lässt sich jederzeit vorher speichern, dann beginnt die Pause neu.
+- Am Ende steht dort grün „Pause vorbei“. Dazu kommt ein Ton, auf Android auch eine Vibration. Auf dem iPhone ist der Ton bei eingeschaltetem Stummmodus nicht zu hören, eine Vibration gibt es dort nicht.
+- Das Signal kommt nur, solange die App offen und der Bildschirm an ist. Bei gesperrtem Handy oder in einer anderen App bleibt es aus. Die Zeit läuft trotzdem richtig weiter und stimmt beim Zurückkommen.
+- Länge ändern oder abschalten: Einstellungen, „Pausentimer“ (Aus, 1:00, 1:30, 2:00, 2:30, 3:00, 4:00, 5:00). Die Länge gilt für alle Übungen. Den Ton abschalten: Einstellungen, „Signal am Pausenende“.
+- Keine Pause startet nach dem letzten Satz des Trainings, beim Korrigieren eines gespeicherten Satzes und beim Nachtragen für einen anderen Tag.
 
 ## Kalender und Wochenplan
 - Farbige Punkte sind geplante Trainings, grüne Haken erledigte. Seitlich wischen oder die Pfeile blättern.
@@ -151,10 +159,12 @@ Stand: 31.12.2026
 - Neue Funktion fehlt: App zweimal schließen und mit Internet neu öffnen, dann die Version prüfen.
 
 ## Was die App nicht kann
-- Kein Pausen-Timer, keine Benachrichtigungen, keine Ernährung oder Kalorien, keine Schritte, keine Verbindung zu Uhr, Google Fit oder Apple Health, kein Cardio, keine Supersätze, keine Notizen pro Übung, keine Übungsvideos, kein Scheibenrechner, keine automatische Cloud-Sicherung, kein helles Design, keine andere Sprache, keine Pfund.
+- Keine eigene Pausenlänge pro Übung, keine Benachrichtigungen (auch nicht am Pausenende bei gesperrtem Handy), keine Ernährung oder Kalorien, keine Schritte, keine Verbindung zu Uhr, Google Fit oder Apple Health, kein Cardio, keine Supersätze, keine Notizen pro Übung, keine Übungsvideos, kein Scheibenrechner, keine automatische Cloud-Sicherung, kein helles Design, keine andere Sprache, keine Pfund.
 - Wer so etwas möchte, kann es als Wunsch über „Feedback geben“ vorschlagen.
 
 ## Versionen
+- 2.6.0 (02.01.2027): Pausentimer, der nach jedem gespeicherten Satz startet, mit Ton und auf Android Vibration.
+- 2.5.1 (31.12.2026): kleine Darstellungsfehler behoben, zum Beispiel bei den Hinweisen zu mitbelasteten Muskeln.
 - 2.5.0 (31.12.2026): Hilfe-Chat. Zu finden ganz unten auf dem Dashboard („Frage zur App?“) und in den Einstellungen unter „Hilfe“.
 - 2.4.0 (31.12.2026): Bedienung überarbeitet. Fenster nach unten wegwischen, X und Zurück-Pfeil, Zurück-Taste auf Android, größere + und − Tasten mit Gedrückthalten, „Weiter“ zur nächsten Übung, seitlich wischen, laufendes Training öffnet direkt, Bildschirm bleibt an, kompakte Tagesform, „Rückgängig“, Feedback-Entwurf bleibt erhalten.
 - 2.3.0 (31.12.2026): Double Progression als Standard, Ziel RIR 1 und höhere RIR-Ziele an leichten Tagen.

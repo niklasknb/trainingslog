@@ -1,7 +1,7 @@
 'use strict';
 /* Trainingslog – App-Logik (Vanilla JS, keine Abhängigkeiten) */
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 const REPO = 'niklasknb/trainingslog';
 const HELP_URL = 'https://claude.ai/artifact/9UUPkXxsvR5rxAbWH1tq7w';
 const APP_URL = 'https://niklasknb.github.io/trainingslog/';
@@ -73,7 +73,8 @@ function defaultState() {
     overrides: {},
     extras: [],
     sessions: [],
-    settings: { strategy: 'double', progV: 2, bwStep: 0.1, checkin: true, wake: true },
+    settings: { strategy: 'double', progV: 2, bwStep: 0.1, checkin: true, wake: true, rest: 120, restSignal: true },
+    rest: null,
     comeback: null,
     bodyweights: {},
     lastExport: null
@@ -87,6 +88,8 @@ function migrate(s) {
   if (!s.settings.progV) s.settings = { ...s.settings, strategy: 'double' };
   s.settings = { ...d.settings, ...s.settings };
   for (const eq of EQUIPMENT) if (!Array.isArray(s.equipmentWeights[eq])) s.equipmentWeights[eq] = [...DEFAULT_WEIGHTS[eq]];
+  // Laufende Pause nur behalten, wenn sie noch aktuell ist und das Training dazu offen ist
+  if (s.rest && !(Date.now() < s.rest.end + 60000 && s.sessions.some(x => x.id === s.rest.sessionId && !x.finishedAt))) s.rest = null;
   const have = new Set(s.exercises.map(e => e.id));
   for (const c of CATALOG) if (!have.has(c.id)) s.exercises.push({ ...c });
   const remap = { '#ff7a1a': COLORS[0], '#3b8cff': COLORS[1], '#3ccf7a': COLORS[2], '#b26bff': COLORS[3] };

@@ -95,7 +95,7 @@ body.full #nav { display: none; }
 .sec svg { width: 16px; height: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 12px; }
 .card.tap:active, .tap:active { filter: brightness(1.25); }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .grid2 .card { margin-bottom: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -381,7 +381,7 @@ body.modal { overflow: hidden; }
 /* Anpassungen an Übungen */
 .adj-tag { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--accent-2); background: rgba(245,184,61,.12); border-radius: 8px; padding: 3px 8px; }
 .adj-tag.pain { color: #ff8a8d; background: rgba(229,72,77,.16); }
-.adj-tag.sec { color: var(--accent); background: rgba(242,112,63,.14); }
+.adj-tag.part { color: var(--accent); background: rgba(242,112,63,.14); }
 .adj-mini { font-size: 11px; font-weight: 700; color: var(--accent-2); background: rgba(245,184,61,.12); border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
 .adj-box { margin-top: 14px; padding: 14px; border-radius: 18px; background: rgba(245,184,61,.08); border: 1px solid rgba(245,184,61,.3); font-size: 14px; line-height: 1.45; }
 .adj-box.pain { background: rgba(229,72,77,.08); border-color: rgba(229,72,77,.4); }
@@ -443,3 +443,40 @@ body { -webkit-touch-callout: none; }
 .ci-title { margin-top: 2px; }
 .stepper button { width: 44px; height: 44px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+@media (max-width: 374px) { .habit .foot { gap: 4px; } .habit .foot b { font-size: 20px; } .habit .foot span { font-size: 12px; } }
+
+/* ---------- Pausentimer ---------- */
+.rest-slot:empty { display: none; }
+.bottom-bar { flex-wrap: wrap; }
+.bottom-bar .rest-slot { flex: 0 0 100%; }
+.sheet-foot .rest-slot { margin-bottom: 10px; }
+.rest { position: relative; overflow: hidden; display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 18px; background: #2a1a13; border: 1.5px solid rgba(242,112,63,.55); }
+.rest i { position: absolute; inset: 0; background: rgba(242,112,63,.28); transform-origin: 0 50%; }
+.rest > button, .rest > .tm { position: relative; }
+.rest > button { min-width: 50px; min-height: 44px; padding: 0 10px; border-radius: 13px; background: rgba(0,0,0,.45); color: var(--text); font-size: 15px; font-weight: 700; }
+.rest .tm { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: 8px; white-space: nowrap; }
+.rest .tm span { font-size: 14px; font-weight: 600; color: #e6e6ea; }
+.rest .tm b { font-size: 23px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rest.over { background: rgba(52,199,89,.16); border-color: rgba(52,199,89,.6); }
+.rest.over .tm span { font-size: 16px; font-weight: 800; color: var(--green); }
+.rest.over .tm b { display: none; }
+body.full.resting #view { padding-bottom: calc(var(--safe-b) + 190px); }
+body.resting #toast { bottom: calc(var(--safe-b) + 176px); }
+.bottom-bar .btn { min-width: 0; }
+@media (max-width: 430px) { .bottom-bar .btn, .bottom-bar .btn.white { flex: 1 1 0; padding: 20px 16px; gap: 8px; font-size: 16px; } }
+@media (max-width: 374px) { .bottom-bar { gap: 8px; } .bottom-bar .btn, .bottom-bar .btn.white { padding: 20px 12px; gap: 6px; font-size: 15px; } }
+/* Niedrige Bildschirme: Regler auch während der Pause ohne Scrollen erreichbar */
+@media (max-height: 720px) {
+  .set-head { margin-bottom: 8px; }
+  .set-head .tile { width: 44px; height: 44px; }
+  .set-head .nm { font-size: 18px; margin-top: 1px; }
+  .sugg-line { padding: 7px 14px; }
+  .set-table { margin: 2px 0 8px; }
+  .set-table .th { padding: 3px 0; }
+  .set-table .tr { padding: 6px 0; }
+  .steppers { padding: 8px 10px; }
+  .stp input { height: 36px; font-size: 25px; }
+  .stp button { height: 44px; }
+  .sheet-foot { padding-top: 8px; padding-bottom: calc(var(--safe-b) + 10px); }
+  .sheet-foot .rest-slot { margin-bottom: 8px; }
+}
