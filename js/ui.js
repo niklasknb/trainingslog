@@ -18,6 +18,8 @@ const IC = {
   chevL: sv('<path d="m15 5-7 7 7 7"/>', 'i sm'),
   up: sv('<path d="m6 15 6-6 6 6"/>', 'i sm'),
   down: sv('<path d="m6 9 6 6 6-6"/>', 'i sm'),
+  grip: sv('<path d="M5 8h14M5 12h14M5 16h14"/>'),
+  sort: sv('<path d="M8 4v16m0 0-3.5-3.5M8 20l3.5-3.5M16 20V4m0 0-3.5 3.5M16 4l3.5 3.5"/>', 'i sm'),
   x: sv('<path d="M6 6l12 12M18 6 6 18"/>'),
   plus: sv('<path d="M12 5v14M5 12h14"/>'),
   minus: sv('<path d="M5 12h14"/>'),
@@ -645,6 +647,7 @@ function viewSession() {
       <div class="grow"><div class="mg">${esc(ex ? ex.muscle : '')}</div><div class="nm">${esc(ex ? ex.name : it.name)}</div><div class="inf">${inf}</div>${it.adj ? (it.adj.level !== 'comeback' ? adjTag(it.adj) : '') : progTag(it, ex)}</div>
       <span class="side">${allDone ? IC.checkCircle : ringHtml(done.length, it.sets.length)}</span></button>`;
   }
+  if (s.items.length > 1) html += `<button class="btn block order-open" data-act="openOrder">${IC.sort} Reihenfolge ändern</button>`;
   return {
     full: true,
     top: topbar(s.name, { back: 'closeSession', right: `<button class="icon-btn" data-act="sessMenu" aria-label="Optionen">${IC.dotsV}</button>` }),
@@ -742,6 +745,36 @@ function openItemMenu(itemId) {
       return { title: it.name, body };
     }
   });
+}
+/* Reihenfolge der Übungen im laufenden Training: ziehen am Griff oder Pfeile */
+function openOrderSheet() {
+  openSheet({
+    full: true,
+    render() {
+      const s = getSession(UI.sessionId);
+      if (!s) return { title: '', body: '' };
+      let body = '<p class="small muted" style="margin:0 4px 12px">Halte den Griff rechts und zieh die Übung an die gewünschte Stelle. Die Änderung gilt nur für dieses Training.</p><div class="list order-list">';
+      s.items.forEach((it, i) => {
+        const ex = exById(it.exerciseId);
+        const done = it.sets.filter(x => x.done).length;
+        body += `<div class="order-row" data-oi="${it.id}">${tileHtml(ex)}
+          <div class="grow"><div class="t">${esc(ex ? ex.name : it.name)}</div><div class="small muted">${done}/${satz(it.sets.length)}</div></div>
+          <button class="icon-btn" data-act="orderMove" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">${IC.up}</button>
+          <button class="icon-btn" data-act="orderMove" data-d="1" ${i === s.items.length - 1 ? 'disabled' : ''} aria-label="Nach unten">${IC.down}</button>
+          <span class="drag-h" aria-hidden="true">${IC.grip}</span></div>`;
+      });
+      body += '</div>';
+      return { title: 'Reihenfolge ändern', body, foot: `<button class="btn white block" data-act="sheetClose">Fertig ${IC.check}</button>` };
+    }
+  });
+}
+function moveSessionItem(id, to) {
+  const s = getSession(UI.sessionId);
+  const from = s.items.findIndex(x => x.id === id);
+  if (from < 0 || to < 0 || to >= s.items.length || to === from) return;
+  const [it] = s.items.splice(from, 1);
+  s.items.splice(to, 0, it);
+  save(); renderSheets(); render();
 }
 
 /* ---------- Ansicht: Statistiken ---------- */
@@ -914,7 +947,7 @@ function openSessMenu() {
       return {
         title: s.name,
         body: `<label class="field"><span>Datum des Trainings</span><input type="date" data-ch="sessDate" value="${s.date}"></label>
-          <div class="stack">${s.finishedAt ? '' : '<button class="btn block" data-act="ciEdit">Tagesform ändern</button>'}${s.finishedAt ? '<button class="btn block" data-act="reopenSession">Training wieder öffnen</button>' : '<button class="btn white block" data-act="finishSession">Training beenden</button>'}
+          <div class="stack">${s.items.length > 1 ? '<button class="btn block" data-act="openOrder">Reihenfolge ändern</button>' : ''}${s.finishedAt ? '' : '<button class="btn block" data-act="ciEdit">Tagesform ändern</button>'}${s.finishedAt ? '<button class="btn block" data-act="reopenSession">Training wieder öffnen</button>' : '<button class="btn white block" data-act="finishSession">Training beenden</button>'}
           <button class="btn danger block" data-act="deleteSession">Training löschen</button></div>`
       };
     }
@@ -1445,6 +1478,12 @@ const A = {
     toast('Satz entfernt', () => { it.sets.push(last); save(); if (topSheet()) renderSheets(); render(); });
   },
   itemMenu() { openItemMenu(topSheet().ctx.itemId); },
+  openOrder() { openOrderSheet(); },
+  orderMove(el) {
+    const id = el.closest('[data-oi]').dataset.oi;
+    const s = getSession(UI.sessionId);
+    moveSessionItem(id, s.items.findIndex(x => x.id === id) + Number(el.dataset.d));
+  },
   imMove(el) {
     const s = getSession(UI.sessionId);
     const i = s.items.findIndex(x => x.id === topSheet().ctx.itemId), j = i + Number(el.dataset.d);
@@ -1955,6 +1994,7 @@ document.addEventListener('focusin', e => {
 let drag = null;
 document.addEventListener('touchstart', e => {
   drag = null;
+  if (e.target.closest('.drag-h')) return; // Ziehgriff sortiert, schließt nicht
   const w = e.target.closest('.sheet-wrap:not(.out)');
   if (!w || e.touches.length > 1) return;
   const t = e.touches[0];
@@ -2010,6 +2050,51 @@ function endDrag(e) {
 }
 document.addEventListener('touchend', endDrag);
 document.addEventListener('touchcancel', endDrag);
+
+/* Übungen am Griff ziehen (Fenster „Reihenfolge ändern“) */
+let sortDrag = null;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest('.drag-h');
+  if (!h || e.button || sortDrag) return;
+  const row = h.closest('.order-row'), list = row && row.parentElement, body = row && row.closest('.sheet-body');
+  if (!list || !body) return;
+  e.preventDefault();
+  const rows = [...list.children];
+  const tops = rows.map(r => r.offsetTop);
+  const from = rows.indexOf(row);
+  sortDrag = { id: row.dataset.oi, row, rows, tops, from, to: from, body, y: e.clientY, scroll: body.scrollTop, pid: e.pointerId,
+    step: rows.length > 1 ? tops[1] - tops[0] : row.offsetHeight };
+  list.classList.add('sorting'); row.classList.add('lifted');
+  try { h.setPointerCapture(e.pointerId); } catch (_) { /* ältere Browser */ }
+});
+document.addEventListener('pointermove', e => {
+  const d = sortDrag;
+  if (!d || e.pointerId !== d.pid) return;
+  e.preventDefault();
+  const r = d.body.getBoundingClientRect();
+  if (e.clientY < r.top + 48) d.body.scrollTop -= 8;
+  else if (e.clientY > r.bottom - 48) d.body.scrollTop += 8;
+  const dy = e.clientY - d.y + d.body.scrollTop - d.scroll;
+  d.row.style.transform = `translateY(${dy}px)`;
+  const center = d.tops[d.from] + d.row.offsetHeight / 2 + dy;
+  d.to = d.rows.filter((x, i) => i !== d.from && d.tops[i] + x.offsetHeight / 2 < center).length;
+  d.rows.forEach((x, i) => {
+    if (i === d.from) return;
+    const shift = d.from < i && i <= d.to ? -d.step : d.to <= i && i < d.from ? d.step : 0;
+    x.style.transform = shift ? `translateY(${shift}px)` : '';
+  });
+}, { passive: false });
+function endSortDrag(e) {
+  const d = sortDrag;
+  if (!d || e.pointerId !== d.pid) return;
+  sortDrag = null;
+  d.row.parentElement && d.row.parentElement.classList.remove('sorting');
+  d.row.classList.remove('lifted');
+  for (const x of d.rows) x.style.transform = '';
+  if (e.type === 'pointerup' && d.to !== d.from) moveSessionItem(d.id, d.to);
+}
+document.addEventListener('pointerup', endSortDrag);
+document.addEventListener('pointercancel', endSortDrag);
 
 /* +/− gedrückt halten zählt weiter */
 const HOLD_ACTS = ['stp', 'bwStep'];
