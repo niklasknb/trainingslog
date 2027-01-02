@@ -1,6 +1,6 @@
 # Trainingslog: Wissen für den Hilfe-Chat
 
-Version: 2.6.0
+Version: 2.7.0
 Stand: 02.01.2027
 
 ## Was ist Trainingslog?
@@ -36,7 +36,9 @@ Stand: 02.01.2027
 6. Nach dem letzten Satz „Weiter“ zur nächsten Übung, am Ende „Training beenden“.
 - Seitlich wischen wechselt im Übungsfenster zur nächsten oder vorherigen Übung.
 - Satz hinzufügen oder entfernen: „+ Satz“ und „− Satz“ unter den Reglern. Gespeicherten Satz korrigieren: Satz in der Tabelle antippen und ändern, die Änderung gilt sofort. „Als offen markieren“ nimmt das Speichern zurück.
-- Übung zusätzlich machen: unten „Hinzufügen“. Übung verschieben, entfernen oder Wdh-Bereich nur für heute ändern: im Übungsfenster auf das Zahnrad.
+- Übung zusätzlich machen: unten „Hinzufügen“. Übung entfernen oder Wdh-Bereich nur für heute ändern: im Übungsfenster auf das Zahnrad.
+- Reihenfolge ändern, zum Beispiel wenn ein Gerät belegt ist: in der Trainingsansicht unter den Übungen „Reihenfolge ändern“ antippen (auch über die drei Punkte oben rechts). Dort eine Übung am Griff rechts (drei Striche) festhalten und an die neue Stelle ziehen, oder mit den Pfeilen nach oben und unten schieben. Mit „Fertig“ schließen. Das gilt nur für dieses Training. Die feste Reihenfolge für künftige Trainings stellt man in der Vorlage ein. Einzelne Übungen lassen sich auch im Übungsfenster über das Zahnrad mit „Nach oben“ und „Nach unten“ verschieben.
+- Man muss die Reihenfolge nicht ändern, um eine andere Übung zu machen: Jede Übung in der Liste lässt sich jederzeit antippen.
 - Nicht gespeicherte Sätze zählen nicht. Beim Beenden mit offenen Sätzen fragt die App nach.
 - Die App speichert laufend. Wird sie geschlossen, öffnet sich ein laufendes Training beim nächsten Start direkt wieder, wenn es höchstens 6 Stunden alt ist. Sonst steht auf dem Dashboard „Fortsetzen“.
 - Ein beendetes Training ansehen oder ändern: Tag im Kalender wählen und Karte antippen. Über die drei Punkte: Datum ändern, „Training wieder öffnen“, „Training löschen“.
@@ -163,6 +165,7 @@ Stand: 02.01.2027
 - Wer so etwas möchte, kann es als Wunsch über „Feedback geben“ vorschlagen.
 
 ## Versionen
+- 2.7.0 (02.01.2027): Reihenfolge der Übungen im Training ändern, mit Ziehen am Griff oder Pfeilen („Reihenfolge ändern“).
 - 2.6.0 (02.01.2027): Pausentimer, der nach jedem gespeicherten Satz startet, mit Ton und auf Android Vibration.
 - 2.5.1 (31.12.2026): kleine Darstellungsfehler behoben, zum Beispiel bei den Hinweisen zu mitbelasteten Muskeln.
 - 2.5.0 (31.12.2026): Hilfe-Chat. Zu finden ganz unten auf dem Dashboard („Frage zur App?“) und in den Einstellungen unter „Hilfe“.

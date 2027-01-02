@@ -1,7 +1,7 @@
 'use strict';
 /* Trainingslog – App-Logik (Vanilla JS, keine Abhängigkeiten) */
 
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 const REPO = 'niklasknb/trainingslog';
 const HELP_URL = 'https://claude.ai/artifact/9UUPkXxsvR5rxAbWH1tq7w';
 const APP_URL = 'https://niklasknb.github.io/trainingslog/';

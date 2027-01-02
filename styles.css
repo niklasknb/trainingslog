@@ -294,6 +294,20 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
 .ti-head { display: flex; align-items: center; gap: 10px; }
 .ti-head .grow { flex: 1; min-width: 0; }
 .ti-head .t { font-weight: 700; }
+/* Reihenfolge im Training */
+.order-list { overflow: visible; }
+.order-row { display: flex; align-items: center; gap: 4px; padding: 10px 4px 10px 12px; border-bottom: 1px solid var(--line); background: var(--card); position: relative; }
+.order-row:last-child { border-bottom: 0; }
+.order-row .tile { width: 48px; height: 48px; border-radius: 12px; }
+.order-row .grow { flex: 1; min-width: 0; margin-left: 4px; }
+.order-row .t, .order-row .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-row .t { font-weight: 700; }
+.order-row .icon-btn { width: 34px; flex: none; }
+.order-row .icon-btn:disabled { opacity: .3; }
+.drag-h { width: 40px; height: 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; flex: none; }
+.order-list.sorting .order-row { transition: transform .15s ease; }
+.order-list.sorting .order-row.lifted { transition: none; z-index: 2; background: var(--card-2); border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
+.btn.order-open { margin-bottom: 12px; }
 .ti-ctrl { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; margin-top: 12px; font-size: 14px; }
 .ti-ctrl .lab { color: var(--muted); }
 .stepper { display: inline-flex; align-items: center; background: var(--card-2); border-radius: 12px; }
